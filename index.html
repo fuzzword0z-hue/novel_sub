@@ -64,6 +64,7 @@ input[type=checkbox]{width:auto;flex:none;margin:0;padding:0;accent-color:var(--
 .gl{display:grid;grid-template-columns:1fr 1fr auto auto;gap:6px;align-items:center;margin:4px 0}
 .gl input{padding:6px}
 .tag{font-size:11px;color:var(--acc)}
+.gcat{margin:6px 0;padding:0 12px}.gcat>summary{padding:10px 0;font-weight:600;cursor:pointer}.gcat>summary .muted{font-weight:400}
 #toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#333;color:#fff;padding:10px 16px;border-radius:20px;opacity:0;transition:.3s;pointer-events:none;z-index:9;max-width:90%}
 #toast.show{opacity:.95}
 .nav{position:fixed;left:0;right:0;bottom:0;display:flex;gap:6px;padding:8px;background:var(--card);border-top:1px solid var(--line)}
@@ -169,16 +170,18 @@ body.readmode.immersive .nav{transform:translateY(110%)}
 
 <!-- 용어집 -->
 <section id="glo" class="hide">
-  <div class="muted">작품: <b id="gloNovel">-</b> · 번역어를 고치면 이전 화 본문과 조사(은/는, 이/가 …)까지 함께 바뀝니다.</div>
+  <div class="card" style="margin-bottom:8px"><b>작품별 용어집</b> <span class="muted">— 작품마다 따로 저장되고, 그 작품을 번역할 때만 쓰여요</span>
+    <div id="gloNovels" class="row" style="flex-wrap:wrap;gap:6px;margin-top:8px"></div></div>
+  <div class="muted"><b id="gloNovel">-</b> · 번역어를 고치면 이 작품의 이전 화 본문과 조사(은/는, 이/가 …)까지 함께 바뀝니다.</div>
   <details class="card" id="memoBox"><summary><b>작품 번역 메모</b> <span class="muted">— 번역할 때마다 함께 보내요</span></summary>
     <textarea id="novelMemo" style="min-height:110px;margin-top:8px" placeholder="예)&#10;- 하란자: 여자, 주인공. 남편 육애에게는 존댓말, 시녀에게는 반말&#10;- 육애: 남자, 하란자의 남편. 아내에게 반말&#10;- 무협 용어는 한국 무협 관례대로 (江湖 → 강호)"></textarea>
     <div class="row" style="margin-top:6px"><button id="memoSave" class="pri" style="flex:0">메모 저장</button><span class="muted" id="memoMsg"></span></div>
   </details>
   <input id="gloSearch" placeholder="검색" style="margin:8px 0">
   <div class="muted" style="font-size:13px">메모 칸에 성별·관계를 적어 두면 그녀/그, 존댓말이 덜 헷갈려요 (예: 인물·여·주인공)</div>
-  <div class="gl muted"><span>원문</span><span>번역어 / 메모</span><span></span><span></span></div>
+  <div class="card" style="margin:8px 0"><b>용어 추가</b>
+    <div class="row" style="margin-top:6px"><input id="gSrc" placeholder="원문"><input id="gKo" placeholder="번역어"></div><div class="row" style="margin-top:6px"><select id="gCat"></select><button id="gAdd" class="pri" style="flex:0 0 90px">추가</button></div></div>
   <div id="gloList"></div>
-  <div class="gl"><input id="gSrc" placeholder="원문"><input id="gKo" placeholder="번역어"><button id="gAdd">추가</button><span></span></div>
 </section>
 
 <!-- 설정 -->
@@ -277,7 +280,7 @@ function applyLook(){document.body.className=S.theme;const r=document.documentEl
 let tab='lib';
 function show(t){tab=t;document.body.classList.toggle('readmode',t==='read');setBars(true);$$('main>section').forEach(s=>s.classList.toggle('hide',s.id!==t));$$('header button').forEach(b=>b.classList.toggle('on',b.dataset.tab===t));
   $('#readNav').classList.toggle('hide',t!=='read');
-  if(t==='lib')renderLib();if(t==='glo')renderGlo();if(t==='tr')prepTr();if(t==='read'&&!curCh&&!busy)openLast();window.scrollTo(0,0)}
+  if(t==='lib')renderLib();if(t==='glo'){gloNv=novel?.id||gloNv;renderGlo()}if(t==='tr')prepTr();if(t==='read'&&!curCh&&!busy)openLast();window.scrollTo(0,0)}
 $$('header button').forEach(b=>b.onclick=()=>show(b.dataset.tab));
 
 /* ---------- 서재 ---------- */
@@ -1197,28 +1200,43 @@ const PRE=`(?<![${H}])`, PART='(이라고|라고|이라는|라는|이랑|랑|이
 function replaceTerm(text,from,to){let n=0;
   text=text.replace(new RegExp(PRE+reEsc(from)+PART+`(?![${H}])`,'g'),(m,p)=>{n++;return to+fixParticle(to,p)});
   text=text.replace(new RegExp(PRE+reEsc(from),'g'),()=>{n++;return to});return[text,n]}
-async function renderGlo(){$('#gloNovel').textContent=novel?.title||'(작품 선택 필요)';$('#memoBox').classList.toggle('hide',!novel);if(!novel){$('#gloList').innerHTML='';return}
-  if(document.activeElement!==$('#novelMemo'))$('#novelMemo').value=novel.memo||'';
+/* 용어 분류: 메모(note)의 앞부분으로 나눔 */
+const GCATS=[['인물',/^(?!.*(호칭|칭호)).*인물|^(남|여)[·,\s]|첩|시종|시녀|하인/],['호칭·칭호',/호칭|칭호|직함|관직|직책|작위|신분|응시자/],['지명·장소',/지명|장소|지역|건물|건축|현판|유흥가|궁|전각|국가|나라|도시|마을|산|강|사찰/],['조직·가문',/조직|가문|문파|세력|관청|기관|관서|부서|집안|종파/],['무공·스킬',/무공|스킬|공법|술법|검법|심법|능력/],['아이템',/아이템|물건|보물|무기|약|음식|서적|책|경전|문서|도구|옷|의복|장신구|선물|색상/],['제도·풍습',/제도|풍습|시험|행사|시기|절기|예법|업무|관례/],['기타',/.?/]];
+const gcatOf=g=>{const n=(g.note||'').split(/[:：]/)[0];for(const[c,re]of GCATS)if(c!=='기타'&&re.test(n))return c;return'기타'};
+let gloNv=null;const gloOpen=new Set(['인물']);
+async function gloTarget(){const ns=await getAll('novels');if(!gloNv||!ns.some(n=>n.id===gloNv))gloNv=novel?.id||ns[0]?.id||null;
+  return{ns,nv:gloNv&&novel?.id===gloNv?novel:ns.find(n=>n.id===gloNv)||null}}
+async function renderGlo(){const{ns,nv}=await gloTarget();
+  $('#gloNovels').innerHTML=ns.length?ns.sort((a,b)=>(b.updated||0)-(a.updated||0)).map(n=>`<button data-id="${n.id}" class="${n.id===nv?.id?'on':''}" style="flex:0 1 auto">${esc(n.title)} <span class="muted">${n.glossary.length}</span></button>`).join(''):'<span class="muted">작품이 없어요. 서재에서 먼저 추가하세요.</span>';
+  $$('#gloNovels button').forEach(b=>b.onclick=()=>{gloNv=b.dataset.id;$('#gloSearch').value='';$('#memoMsg').textContent='';renderGlo()});
+  $('#gloNovel').textContent=nv?.title||'(작품 선택 필요)';$('#memoBox').classList.toggle('hide',!nv);
+  $('#gCat').innerHTML=GCATS.map(([c])=>`<option>${c}</option>`).join('');
+  if(!nv){$('#gloList').innerHTML='';return}
+  if(document.activeElement!==$('#novelMemo')&&$('#novelMemo').dataset.nv!==nv.id+':'+(nv.memo||'').length){$('#novelMemo').value=nv.memo||'';$('#novelMemo').dataset.nv=nv.id+':'+(nv.memo||'').length}
   const q=$('#gloSearch').value.trim();
-  $('#gloList').innerHTML=novel.glossary.map((g,i)=>({g,i})).filter(({g})=>!q||g.src.includes(q)||g.ko.includes(q)).reverse().map(({g,i})=>
-    `<div class="gl" data-i="${i}"><span>${esc(g.src)} ${g.auto?'<span class="tag">자동</span>':''}</span><span><input class="gk" value="${esc(g.ko)}"><input class="gn" value="${esc(g.note||'')}" placeholder="메모 (성별·관계)" style="margin-top:4px;font-size:13px"></span><button class="sv">저장</button><button class="dl">삭제</button></div>`).join('')||'<p class="muted">용어가 없습니다. 번역하면 자동으로 등록돼요.</p>';
+  const rows=nv.glossary.map((g,i)=>({g,i,c:gcatOf(g)})).filter(({g})=>!q||g.src.includes(q)||g.ko.includes(q)||(g.note||'').includes(q)).reverse();
+  const row=({g,i})=>`<div class="gl" data-i="${i}"><span>${esc(g.src)} ${g.auto?'<span class="tag">자동</span>':''}</span><span><input class="gk" value="${esc(g.ko)}"><input class="gn" value="${esc(g.note||'')}" placeholder="메모 (분류·성별·관계)" style="margin-top:4px;font-size:13px"></span><button class="sv">저장</button><button class="dl">삭제</button></div>`;
+  $('#gloList').innerHTML=rows.length?GCATS.map(([c])=>{const r=rows.filter(x=>x.c===c);if(!r.length)return'';
+    return`<details class="card gcat" data-c="${c}"${q||gloOpen.has(c)||nv.glossary.length<=30?' open':''}><summary>${c} <span class="muted">${r.length}</span></summary>${r.map(row).join('')}</details>`}).join('')
+    :`<p class="muted">${q?'찾는 용어가 없어요.':'용어가 없습니다. 이 작품을 번역하면 자동으로 등록돼요.'}</p>`;
+  $$('#gloList details.gcat').forEach(d=>d.ontoggle=()=>{if(q)return;d.open?gloOpen.add(d.dataset.c):gloOpen.delete(d.dataset.c)});
   $$('#gloList .gl').forEach(row=>{const i=+row.dataset.i;
-    row.querySelector('.sv').onclick=async()=>{const g=novel.glossary[i],note=row.querySelector('.gn').value.trim(),to=row.querySelector('.gk').value.trim();
-      if(note!==(g.note||'')){g.note=note;await put('novels',novel);if(to===g.ko){toast('메모를 저장했어요');return}}
-      renameTerm(i,to)};
-    row.querySelector('.dl').onclick=async()=>{novel.glossary.splice(i,1);await put('novels',novel);renderGlo()}})}
+    row.querySelector('.sv').onclick=async()=>{const g=nv.glossary[i],note=row.querySelector('.gn').value.trim(),to=row.querySelector('.gk').value.trim();
+      if(note!==(g.note||'')){g.note=note;await put('novels',nv);if(to===g.ko){toast('메모를 저장했어요');renderGlo();return}}
+      renameTerm(nv,i,to)};
+    row.querySelector('.dl').onclick=async()=>{if(!confirm(`"${nv.glossary[i].src} → ${nv.glossary[i].ko}" 용어를 지울까요?`))return;nv.glossary.splice(i,1);await put('novels',nv);renderGlo()}})}
 $('#gloSearch').oninput=renderGlo;
-$('#memoSave').onclick=async()=>{if(!novel)return;novel.memo=$('#novelMemo').value;await put('novels',novel);$('#memoMsg').textContent='저장했어요 — 다음 번역부터 적용';toast('작품 메모 저장')};
-$('#gAdd').onclick=async()=>{const s=$('#gSrc').value.trim(),k=$('#gKo').value.trim();if(!novel||!s||!k)return;
-  const ex=novel.glossary.find(g=>g.src===s);if(ex){toast('이미 있는 용어입니다. 목록에서 수정하세요');return}
-  novel.glossary.push({src:s,ko:k,note:''});await put('novels',novel);$('#gSrc').value=$('#gKo').value='';renderGlo()};
-async function renameTerm(i,to){const g=novel.glossary[i],from=g.ko;if(!to||to===from)return;
-  const cs=await chaptersOf(novel.id);let total=0,hit=0;const upd=[];
+$('#memoSave').onclick=async()=>{const{nv}=await gloTarget();if(!nv)return;nv.memo=$('#novelMemo').value;await put('novels',nv);$('#memoMsg').textContent='저장했어요 — 다음 번역부터 적용';toast('작품 메모 저장')};
+$('#gAdd').onclick=async()=>{const s=$('#gSrc').value.trim(),k=$('#gKo').value.trim();const{nv}=await gloTarget();if(!nv||!s||!k)return;
+  const ex=nv.glossary.find(g=>g.src===s);if(ex){toast('이미 있는 용어입니다. 목록에서 수정하세요');return}
+  const c=$('#gCat').value;nv.glossary.push({src:s,ko:k,note:c==='기타'?'':c.split('·')[0]});gloOpen.add(c);await put('novels',nv);$('#gSrc').value=$('#gKo').value='';renderGlo()};
+async function renameTerm(nv,i,to){const g=nv.glossary[i],from=g.ko;if(!to||to===from)return;
+  const cs=await chaptersOf(nv.id);let total=0,hit=0;const upd=[];
   for(const c of cs){const[t,n]=replaceTerm(c.ko,from,to);if(n){total+=n;hit++;upd.push({...c,ko:t,...(c.paras?{paras:c.paras.map(x=>x&&replaceTerm(x,from,to)[0])}:{})})}}
   if(!confirm(`"${from}" → "${to}"\n이전 화 ${hit}개에서 ${total}곳을 바꿉니다 (조사 자동 보정).\n계속할까요?`))return;
   for(const c of upd)await put('chapters',c);
-  g.ko=to;g.auto=false;await put('novels',novel);
-  if(curCh){curCh=await get('chapters',curCh.id)}toast(`${total}곳 수정 완료`);renderGlo()}
+  g.ko=to;g.auto=false;await put('novels',nv);
+  if(curCh?.novelId===nv.id){if(curCh.virtual)await refreshVirtual();else curCh=await get('chapters',curCh.id)}toast(`${total}곳 수정 완료`);renderGlo()}
 
 /* ---------- 설정 ---------- */
 function syncSet(){S.primary=$('#primary').value;blocked.clear();for(const k of['apiKey','gptKey','gptModel','gemModels','apiBase','workerUrl','workerToken']){const v=$('#'+k).value.trim();if(S[k]!==v){S[k]=v}}if(!S.apiBase)S.apiBase='https://generativelanguage.googleapis.com';if(!S.gptModel)S.gptModel=GPT_DEFAULT;if(!S.gemModels)S.gemModels=GEM_DEFAULT;saveS()}
