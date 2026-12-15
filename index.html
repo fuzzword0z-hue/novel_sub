@@ -52,6 +52,9 @@ label{display:block;margin:12px 0 4px;color:var(--sub);font-size:14px}
 #toast.show{opacity:.95}
 .nav{position:fixed;left:0;right:0;bottom:0;display:flex;gap:6px;padding:8px;background:var(--card);border-top:1px solid var(--line)}
 .nav button{flex:1}
+#reader p.miss{color:#c33;font-family:system-ui;font-size:.85em}
+#reader .ptools{display:flex;gap:6px;margin:-.6em 0 1.2em}
+#reader .ptools button,#reader p.miss button{font:12px system-ui;padding:3px 8px}
 /* 읽기 모드: 메뉴를 화면 위에 띄우고, 숨길 땐 화면 밖으로 밀어냄 */
 header,.nav{transition:transform .25s ease}
 .nav{padding-bottom:calc(8px + env(safe-area-inset-bottom))}
@@ -234,10 +237,26 @@ async function openCh(id,y=0){
 }
 function renderReader(){const c=curCh;if(!c)return;
   $('#readInfo').textContent=`${novel?.title||''} · ${c.no}화`;$('#origBtn').classList.toggle('on',S.showOrig);
-  const ko=c.ko.split(/\n+/).filter(s=>s.trim()), src=c.src.split(/\n+/).filter(s=>s.trim());
   let h=`<h2>${c.no}화 ${esc(c.title||'')}</h2>`;
-  ko.forEach((p,i)=>{if(S.showOrig&&src[i])h+=`<p class="orig">${esc(src[i])}</p>`;h+=`<p>${esc(p)}</p>`});
+  if(c.paras){const src=c.src.split('\n');
+    if(S.showOrig)h+='<p class="muted" style="font-size:13px">문단마다 [다시 번역]·[고치기]로 손볼 수 있어요</p>';
+    src.forEach((o,i)=>{const t=c.paras[i];
+      if(S.showOrig)h+=`<p class="orig">${esc(o)}</p>`;
+      if(t)h+=`<p data-i="${i}">${esc(t)}</p>`;
+      else if(!isTrivial(o))h+=`<p class="miss" data-i="${i}">⚠ 번역이 빠진 문단입니다 <button class="pfix" data-act="re" data-i="${i}">다시 번역</button></p>`;
+      else h+=`<p>${esc(o)}</p>`;
+      if(S.showOrig&&t&&!isTrivial(o))h+=`<div class="ptools"><button class="pfix" data-act="re" data-i="${i}">다시 번역</button><button class="pfix" data-act="ed" data-i="${i}">고치기</button></div>`})}
+  else{const ko=c.ko.split(/\n+/).filter(s=>s.trim()), src=c.src.split(/\n+/).filter(s=>s.trim());
+    if(S.showOrig)h+='<p class="muted" style="font-size:13px">예전 방식으로 번역된 화라 원문과 줄이 어긋날 수 있어요. [다시 번역]하면 문단별로 맞춰집니다.</p>';
+    ko.forEach((p,i)=>{if(S.showOrig&&src[i])h+=`<p class="orig">${esc(src[i])}</p>`;h+=`<p>${esc(p)}</p>`})}
   $('#reader').innerHTML=h}
+/* 문단 하나 다시 번역 / 직접 고치기 */
+$('#reader').addEventListener('click',async e=>{const b=e.target.closest('.pfix');if(!b||!curCh?.paras)return;
+  const i=+b.dataset.i,ch=curCh;
+  if(b.dataset.act==='ed'){const t=prompt('번역문 고치기',ch.paras[i]||'');if(t==null)return;ch.paras[i]=t.trim()}
+  else{b.disabled=true;b.textContent='번역 중…';try{ch.paras[i]=await retranslatePara(ch,i)}catch(err){toast('다시 번역 실패: '+err.message,5000);b.disabled=false;b.textContent='다시 번역';return}}
+  ch.ko=ch.paras.filter(Boolean).join('\n\n');ch.updated=Date.now();await put('chapters',ch);
+  const y=window.scrollY;renderReader();window.scrollTo(0,y);toast('저장했어요')});
 let saveT;
 function saveProgress(delay=600){if(!curCh||!novel)return;clearTimeout(saveT);saveT=setTimeout(async()=>{novel.last={ch:curCh.id,y:Math.round(window.scrollY)};await put('novels',novel)},delay)}
 /* 읽는 중: 아래로 스크롤하면 메뉴 숨김, 글을 탭하면 메뉴 보이기/숨기기, 화 끝에 닿으면 메뉴 표시 */
@@ -265,12 +284,16 @@ $('#retrBtn').onclick=()=>{if(!curCh)return;if(curCh.srcUrl&&confirm('원문 페
 const MARK='<<<TERMS>>>';
 function sysPrompt(lang,terms){
   return `너는 ${lang} 웹소설을 한국어로 옮기는 전문 번역가다.
+입력 형식: 한 줄에 하나씩 "[번호] 원문 문단".
+출력 형식: 같은 번호를 붙여 한 줄에 하나씩 "[번호] 번역문". 번호는 입력과 똑같이, 빠짐없이, 순서대로.
 규칙:
+- 모든 문장을 빠짐없이 번역한다. 요약·생략 금지, 원문에 없는 내용 추가 금지.
+- 문단을 합치거나 나누지 않는다. 한 번호의 번역은 반드시 한 줄로 쓴다.
 - 자연스러운 한국어 웹소설 문체로 번역한다. 직역투를 피하고, 대사는 인물의 말투를 살린다.
-- 원문의 문단 구분을 그대로 유지한다(문단 하나당 한 줄, 문단 사이 빈 줄).
+- 시구·대구·관용 표현도 뜻이 통하는 한국어로 옮긴다(원문 글자를 그대로 남기지 않는다).
 - 아래 용어집의 번역어를 반드시 그대로 사용한다.
-- 설명, 주석, 원문을 덧붙이지 말고 번역문만 출력한다.
-- 번역이 모두 끝나면 새 줄에 정확히 ${MARK} 를 쓰고, 용어집에 없는 새 고유명사(인물·지명·조직·무공/스킬·아이템·칭호)를 JSON 배열로 출력한다. 형식: [{"src":"원문 표기","ko":"번역어","note":"인물/지명/…"}]. 없으면 [].
+- 설명·주석·원문을 덧붙이지 않는다.
+- 모든 번호를 다 쓴 뒤 새 줄에 정확히 ${MARK} 를 쓰고, 용어집에 없는 새 고유명사(인물·지명·조직·무공/스킬·아이템·칭호)를 JSON 배열로 출력한다. 형식: [{"src":"원문 표기","ko":"번역어","note":"인물/지명/…"}]. 없으면 [].
 ${terms.length?'\n용어집:\n'+terms.map(t=>`${t.src} → ${t.ko}`).join('\n'):''}`}
 /* Google Gemini 호출 (스트리밍). messages는 [{role:'system'|'user',content}] 형태로 받는다 */
 const SAFETY=['HARM_CATEGORY_HARASSMENT','HARM_CATEGORY_HATE_SPEECH','HARM_CATEGORY_SEXUALLY_EXPLICIT','HARM_CATEGORY_DANGEROUS_CONTENT'].map(category=>({category,threshold:'BLOCK_NONE'}));
@@ -400,26 +423,63 @@ async function loadModels(){
     out.textContent=`✅ 모델 ${ms.length}개를 불러왔어요. 모델 칸을 누르면 고를 수 있습니다.\n가장 최신 Flash-Lite: ${r.lite[0]||'없음'} · 가장 최신 Flash: ${r.flash[0]||'없음'}\n혼잡할 때 자동 전환 순서: ${(await modelChain()).join(' → ')}`}
   catch(e){out.textContent='❌ 모델 목록 실패: '+(e.gmsg||e.message)+'\n'+hint(e.gmsg||e.message)}}
 
-/* 긴 본문은 문단 단위로 나눠 순서대로 번역 */
-function chunk(text,max=2500){const ps=text.split(/\n/);const out=[];let cur='';
-  for(const p of ps){if(cur&&(cur.length+p.length)>max){out.push(cur);cur=''}cur+=(cur?'\n':'')+p}if(cur.trim())out.push(cur);return out}
-
 /* ---------- 번역 핵심 ---------- */
 function detectLang(t){if(/[぀-ヿ]/.test(t))return'일본어';if(/[一-鿿]/.test(t))return'중국어';if(/[a-zA-Z]/.test(t))return'영어';return'외국어'}
 function addTerms(nv,tail){if(!tail)return 0;const m=tail.match(/\[[\s\S]*\]/);if(!m)return 0;let arr;try{arr=JSON.parse(m[0])}catch{return 0}
   let n=0;for(const t of arr){if(!t?.src||!t?.ko)continue;const src=String(t.src).trim();if(nv.glossary.some(g=>g.src===src))continue;nv.glossary.push({src,ko:String(t.ko).trim(),note:t.note||'',auto:true});n++}return n}
 /* 원문 → 한국어: 나눠서 순서대로, 용어집 적용, 새 용어 자동 등록 */
+/* ---------- 문단 번호 맞춤 번역 ----------
+   원문을 문단으로 나눠 [1] [2] … 번호를 붙여 보내고, 같은 번호로 받아 원문과 1:1로 맞춘다.
+   빠진 번호는 그 문단만 다시 요청한다. */
+const END_SOFT=/[，、；：,;:—–\-～~]$/;           // 문장이 끝나지 않은 줄 (사이트가 문장 중간에서 줄을 바꾼 경우)
+function splitParas(src){const out=[];
+  for(const block of src.replace(/\r/g,'').split(/\n\s*\n/)){let join=false;
+    for(const l of block.split('\n').map(s=>s.trim()).filter(Boolean)){const prev=out[out.length-1];
+      if(join&&prev.length+l.length<400)out[out.length-1]=prev+l;else out.push(l);
+      join=END_SOFT.test(out[out.length-1])}}
+  return out}
+const isTrivial=s=>!/[\p{L}\p{N}]/u.test(s);   // 기호만 있는 줄(***, ——)은 번역 불필요
+function groupParas(paras,max=1500){const gs=[];let cur=[],len=0;
+  paras.forEach((p,i)=>{if(cur.length&&len+p.length>max){gs.push(cur);cur=[];len=0}cur.push(i);len+=p.length});if(cur.length)gs.push(cur);return gs}
+function parseNumbered(text){const out={};let last=null;
+  for(const line of text.split('\n')){const m=line.match(/^\s*[\[［【](\d+)[\]］】]\s*(.*)$/);
+    if(m){last=+m[1];out[last]=(out[last]?out[last]+' ':'')+m[2].trim()}
+    else if(last!=null&&line.trim())out[last]+=(out[last]?' ':'')+line.trim()}
+  return out}
 async function translateText(nv,src,lang,onText,signal,onWait){
-  const parts=chunk(src);let done='',added=0;
-  for(let i=0;i<parts.length;i++){
-    const terms=nv.glossary.filter(g=>src.includes(g.src));
+  const paras=splitParas(src),ko=paras.map(p=>isTrivial(p)?p:''),gs=groupParas(paras);let added=0;
+  const terms=nv.glossary.filter(g=>src.includes(g.src));
+  const show=()=>ko.map((t,i)=>t||(isTrivial(paras[i])?paras[i]:'')).filter(Boolean).join('\n\n');
+  async function ask(idx,label,stage){
+    const ctxI=Math.min(...idx)-1,ctx=[ctxI-1,ctxI].filter(i=>i>=0&&ko[i]).map(i=>ko[i]).join('\n');
     const msgs=[{role:'system',content:sysPrompt(lang,terms)}];
-    if(done)msgs.push({role:'user',content:'(앞부분 번역 — 문맥 참고용, 다시 번역하지 말 것)\n'+done.slice(-800)});
-    msgs.push({role:'user',content:parts[i]});
-    const raw=await callDS(msgs,t=>onText(done+(done?'\n\n':'')+t.split(MARK)[0],i+1,parts.length),signal,m=>onWait?.(m+(parts.length>1?` (${i+1}/${parts.length})`:'')));
-    const[body,tail]=raw.split(MARK);done+=(done?'\n\n':'')+body.trim();added+=addTerms(nv,tail);
+    if(ctx)msgs.push({role:'user',content:'(바로 앞 문단의 번역 — 문맥 참고용, 다시 번역하지 말 것)\n'+ctx});
+    msgs.push({role:'user',content:idx.map(i=>`[${i+1}] ${paras[i]}`).join('\n')});
+    const raw=await callDS(msgs,t=>{const got=parseNumbered(t.split(MARK)[0]);for(const i of idx)if(got[i+1])ko[i]=got[i+1];onText(show(),stage[0],stage[1])},signal,m=>onWait?.(m+label));
+    const[body,tail]=raw.split(MARK);added+=addTerms(nv,tail);
+    const got=parseNumbered(body);
+    if(!Object.keys(got).length&&idx.length===1&&body.trim())got[idx[0]+1]=body.trim().replace(/\n+/g,' '); // 번호 없이 한 문단만 돌려준 경우
+    for(const i of idx)ko[i]=(got[i+1]||'').trim();
+    return idx.filter(i=>!ko[i]&&!isTrivial(paras[i]))}
+  for(let g=0;g<gs.length;g++){
+    const idx=gs[g].filter(i=>!isTrivial(paras[i]));if(!idx.length)continue;
+    let miss=await ask(idx,gs.length>1?` (${g+1}/${gs.length})`:'',[g+1,gs.length]);
+    for(let r=0;r<2&&miss.length;r++){onWait?.(`빠진 문단 ${miss.length}개 다시 번역 중…`);miss=await ask(miss,' (누락 보충)',[g+1,gs.length])}
   }
-  return{ko:done,added}}
+  onText(show(),gs.length,gs.length);
+  return{ko:show(),paras:ko,src:paras.join('\n'),added,missing:ko.filter((t,i)=>!t&&!isTrivial(paras[i])).length}}
+/* 문단 하나만 다시 번역 (읽기 화면) */
+async function retranslatePara(ch,i,signal){
+  const nv=await get('novels',ch.novelId),paras=ch.src.split('\n'),ko=[...ch.paras];
+  const lang=detectLang(ch.src),terms=nv.glossary.filter(g=>paras[i].includes(g.src));
+  const ctx=[i-2,i-1].filter(j=>j>=0&&ko[j]).map(j=>ko[j]).join('\n');
+  const msgs=[{role:'system',content:sysPrompt(lang,terms)}];
+  if(ctx)msgs.push({role:'user',content:'(바로 앞 문단의 번역 — 문맥 참고용, 다시 번역하지 말 것)\n'+ctx});
+  msgs.push({role:'user',content:`[${i+1}] ${paras[i]}`});
+  const raw=await callDS(msgs,null,signal);const[body,tail]=raw.split(MARK);
+  const got=parseNumbered(body)[i+1]||body.trim().replace(/\n+/g,' ');if(!got)throw new Error('번역 결과가 비어 있습니다');
+  if(addTerms(nv,tail))await put('novels',nv);
+  return got}
 async function saveChapter(nv,data,match){
   const cs=await chaptersOf(nv.id);const ex=cs.find(match);
   const ch={...(ex||{}),...data,id:ex?.id||uid(),novelId:nv.id,updated:Date.now()};
@@ -453,8 +513,8 @@ function findLink(doc,base,re,rel){
   for(const a of doc.querySelectorAll('a[href]')){const h=a.getAttribute('href');if(!h||/^(javascript:|#)/i.test(h))continue;if(re.test(linkText(a)))return new URL(h,base).href}
   return null}
 function textOf(el){const c=el.cloneNode(true);c.querySelectorAll('script,style,noscript,iframe,ins,button,select,form,rt').forEach(e=>e.remove());
-  c.querySelectorAll('br').forEach(b=>b.replaceWith('\n'));c.querySelectorAll('p,div,h1,h2,h3,li').forEach(p=>p.append('\n'));
-  return c.textContent.replace(/ |　/g,' ').split('\n').map(s=>s.trim()).filter(Boolean).join('\n')}
+  c.querySelectorAll('br').forEach(b=>b.replaceWith('\n'));c.querySelectorAll('p,div,h1,h2,h3,li').forEach(p=>p.append('\n\n'));
+  return c.textContent.replace(/[\u00a0\u3000]/g,' ').split('\n').map(s=>s.trim()).join('\n').replace(/\n{3,}/g,'\n\n').trim()}
 function mainContent(doc){
   for(const s of CONTENT_SEL){const e=doc.querySelector(s);if(e&&textOf(e).length>200)return e}
   doc.querySelectorAll('nav,header,footer,aside').forEach(e=>e.remove());
@@ -501,9 +561,10 @@ function urlToChapter(url,{onText=()=>{},onStatus=()=>{},onStep=()=>{},signal}={
     onStep(1,'소설 페이지 가져오는 중… (Cloudflare Worker)');const page=await fetchPage(url,signal);
     const{nv,no}=await resolveNovel(url,page);
     onStatus(nv,no,page);onStep(2,`본문 ${page.text.length.toLocaleString()}자 가져옴 · Gemini 응답 기다리는 중…`);
-    const{ko,added}=await translateText(nv,page.text,detectLang(page.text),(t,i,n)=>onText(t,i,n,nv,no,page),signal,m=>onStep(2,m));
+    const{ko,paras,src,added,missing}=await translateText(nv,page.text,detectLang(page.text),(t,i,n)=>onText(t,i,n,nv,no,page),signal,m=>onStep(2,m));
+    if(missing)toast(`${missing}개 문단을 번역하지 못했어요. 읽기 화면에서 ⚠ 표시를 눌러 다시 번역하세요`,5000);
     onStep(3,'저장 중…');
-    const ch=await saveChapter(nv,{no,title:page.title,src:page.text,ko,srcUrl:url,nextUrl:page.next,prevUrl:page.prev},c=>c.srcUrl===url);
+    const ch=await saveChapter(nv,{no,title:page.title,src,ko,paras,srcUrl:url,nextUrl:page.next,prevUrl:page.prev},c=>c.srcUrl===url);
     return{ch,nv,added}})();
   pending.set(url,p);p.finally(()=>pending.delete(url)).catch(()=>{});return p}
 
@@ -587,9 +648,9 @@ $('#goBtn').onclick=async()=>{
   const no=Number($('#chNo').value)||1,lang=S.srcLang==='자동 감지'?detectLang(src):S.srcLang;
   $('#goBtn').disabled=true;$('#stopBtn').disabled=false;$('#out').textContent='';pasteAbort=new AbortController();
   try{
-    const{ko,added}=await translateText(novel,src,lang,(t,i,n)=>{$('#prog').textContent=`번역 중… ${i}/${n}`;$('#out').textContent=t},pasteAbort.signal);
+    const{ko,paras,src:cleanSrc,added}=await translateText(novel,src,lang,(t,i,n)=>{$('#prog').textContent=`번역 중… ${i}/${n}`;$('#out').textContent=t},pasteAbort.signal);
     const rid=retrId;
-    const ch=await saveChapter(novel,{no,title:$('#chTitle').value.trim(),src,ko},c=>rid?c.id===rid:c.no===no&&!c.srcUrl);
+    const ch=await saveChapter(novel,{no,title:$('#chTitle').value.trim(),src:cleanSrc,ko,paras},c=>rid?c.id===rid:c.no===no&&!c.srcUrl);
     $('#prog').textContent=`완료 · 저장됨${added?` · 새 용어 ${added}개 등록`:''}`;
     $('#src').value='';$('#chTitle').value='';$('#chNo').value=no+1;retrId=null;
     toast('저장했습니다. [읽기]에서 볼 수 있어요');curCh=ch;
@@ -622,7 +683,7 @@ $('#gAdd').onclick=async()=>{const s=$('#gSrc').value.trim(),k=$('#gKo').value.t
   novel.glossary.push({src:s,ko:k,note:''});await put('novels',novel);$('#gSrc').value=$('#gKo').value='';renderGlo()};
 async function renameTerm(i,to){const g=novel.glossary[i],from=g.ko;if(!to||to===from)return;
   const cs=await chaptersOf(novel.id);let total=0,hit=0;const upd=[];
-  for(const c of cs){const[t,n]=replaceTerm(c.ko,from,to);if(n){total+=n;hit++;upd.push({...c,ko:t})}}
+  for(const c of cs){const[t,n]=replaceTerm(c.ko,from,to);if(n){total+=n;hit++;upd.push({...c,ko:t,...(c.paras?{paras:c.paras.map(x=>x&&replaceTerm(x,from,to)[0])}:{})})}}
   if(!confirm(`"${from}" → "${to}"\n이전 화 ${hit}개에서 ${total}곳을 바꿉니다 (조사 자동 보정).\n계속할까요?`))return;
   for(const c of upd)await put('chapters',c);
   g.ko=to;g.auto=false;await put('novels',novel);
