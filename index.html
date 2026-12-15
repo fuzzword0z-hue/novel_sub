@@ -11,6 +11,12 @@
 <meta name="theme-color" content="#1e1f24">
 <title>개인 번역기</title>
 <style>
+/* 읽기 글꼴 (fonts/ 폴더에 직접 보관, 고를 때만 내려받음) */
+@font-face{font-family:'KoPubWorldBatang';src:url('fonts/KoPubWorldBatang-Medium.woff2') format('woff2');font-weight:400;font-display:swap}
+@font-face{font-family:'KoPubWorldDotum';src:url('fonts/KoPubWorldDotum-Medium.woff2') format('woff2');font-weight:400;font-display:swap}
+@font-face{font-family:'RIDIBatang';src:url('fonts/RIDIBatang.woff2') format('woff2');font-weight:400;font-display:swap}
+@font-face{font-family:'MaruBuri';src:url('fonts/MaruBuri-Regular.woff2') format('woff2');font-weight:400;font-display:swap}
+@font-face{font-family:'Pretendard';src:url('fonts/Pretendard-Regular.woff2') format('woff2');font-weight:400;font-display:swap}
 :root{--bg:#f7f5ef;--fg:#222;--sub:#777;--card:#fff;--line:#ddd;--acc:#3a6ff7;--fs:18px;--lh:1.85;--ff:'Noto Serif KR',serif}
 body.dark{--bg:#1e1f24;--fg:#ddd;--sub:#999;--card:#2a2b31;--line:#3a3b42;--acc:#7aa2ff}
 body.sepia{--bg:#f4ecd8;--fg:#4b3b2a;--sub:#8b7a63;--card:#fbf4e4;--line:#dccfb2;--acc:#a0632b}
@@ -134,7 +140,9 @@ body.readmode.immersive .nav{transform:translateY(110%)}
     <b>읽기 화면</b>
     <label>배경</label>
     <div class="row" id="themes"><button data-th="">밝게</button><button data-th="sepia">종이</button><button data-th="green">초록</button><button data-th="dark">어둡게</button></div>
-    <label>글꼴</label><select id="ff"><option value="'Noto Serif KR','Nanum Myeongjo',serif">명조</option><option value="system-ui,'Apple SD Gothic Neo','Malgun Gothic',sans-serif">고딕</option></select>
+    <label>글꼴</label><select id="ff"><option value="'KoPubWorldBatang','Noto Serif KR',serif">KoPub 바탕 (명조)</option><option value="'KoPubWorldDotum',system-ui,sans-serif">KoPub 돋움</option><option value="'RIDIBatang','Noto Serif KR',serif">리디바탕 (전자책용 명조)</option><option value="'MaruBuri','Noto Serif KR',serif">마루 부리 (네이버 명조)</option><option value="'Pretendard',system-ui,sans-serif">프리텐다드 (고딕)</option><option value="'Noto Serif KR','Nanum Myeongjo',serif">폰 기본 명조</option><option value="system-ui,'Apple SD Gothic Neo','Malgun Gothic',sans-serif">폰 기본 고딕</option></select>
+    <div id="ffPrev" style="font-family:var(--ff);font-size:var(--fs);line-height:var(--lh);margin-top:8px;padding:10px;border:1px dashed var(--line);border-radius:8px">“린판은 청운종의 산문을 올려다보았다.” 바람이 불어 옷자락이 흩날렸다. 1234 ABC</div>
+    <div class="muted">글꼴 파일은 처음 고를 때 한 번만 받아요 (0.2~0.8MB)</div>
     <label>글자 크기 <span id="fsV"></span></label><input id="fs" type="range" min="13" max="30">
     <label>줄 간격 <span id="lhV"></span></label><input id="lh" type="range" min="1.3" max="2.6" step="0.05">
   </div>
@@ -183,7 +191,7 @@ const del=(st,k)=>req(tx(st,'readwrite').delete(k));
 const chaptersOf=async id=>(await req(tx('chapters').index('novel').getAll(id))).sort((a,b)=>a.no-b.no);
 
 /* ---------- 설정 (localStorage) ---------- */
-const S=Object.assign({apiKey:'',model:'gemini-flash-lite-latest',apiBase:'https://generativelanguage.googleapis.com',lowThink:true,autoFallback:true,theme:'',ff:"'Noto Serif KR','Nanum Myeongjo',serif",fs:18,lh:1.85,workerUrl:'',workerToken:'',novel:null,showOrig:false,srcLang:'자동 감지',lastBackup:0,prefetch:false},JSON.parse(localStorage.getItem('tr-settings')||'{}'));
+const S=Object.assign({apiKey:'',model:'gemini-flash-lite-latest',apiBase:'https://generativelanguage.googleapis.com',lowThink:true,autoFallback:true,theme:'',ff:"'KoPubWorldBatang','Noto Serif KR',serif",fs:18,lh:1.85,workerUrl:'',workerToken:'',novel:null,showOrig:false,srcLang:'자동 감지',lastBackup:0,prefetch:false},JSON.parse(localStorage.getItem('tr-settings')||'{}'));
 // 기본 모델을 가장 가벼운 Flash-Lite로 변경 (예전 기본값을 그대로 쓰던 경우만)
 if(!S.liteDefault){if(!S.model||S.model==='gemini-flash-latest')S.model='gemini-flash-lite-latest';S.liteDefault=true;localStorage.setItem('tr-settings',JSON.stringify(S))}
 // 딥시크 설정에서 넘어온 경우 정리
