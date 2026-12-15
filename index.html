@@ -650,10 +650,15 @@ function cleanTermKo(ko){const t=String(ko||'').replace(/\s*[(（][^)）]*[\u340
 /* 번역 전에 원문에서 작가 공지(求月票 등)·사이트 광고 줄을 뺌 */
 const AD_RE=/(求(月票|推荐票?|收藏|订阅|打赏|票|评论|追读)|月票|推荐票|打赏|加更|笔趣阁|顶点小说|首发|最新章节|手机(版|用户|阅读)|请记住|一秒记住|本站|网址|域名|章节(错误|报错)|点此举报|加入书签|无弹窗|全文字|免费阅读|本章完|www\.|https?:\/\/|\.(com|net|cc|org|la|info)\b)/i;
 const NOTE_RE=/^[\s【\[(（]*(作者有话要说|作者的话|作者留言|作者说)/;
+/* 사이트 메뉴만 있는 줄 (목차·이전/다음 페이지·끝·바로가기·추천 등) */
+const NAV_WORDS=/(目录|目錄|章节目录|章节列表|上一页|下一页|上一頁|下一頁|上一章|下一章|上一节|下一节|尾页|首页|末页|返回书页|返回目录|返回|书页|书架|加入书架|加入书签|书签|投票|推荐票|报错|顶部|回到顶部|返回顶部|设置|关灯|开灯|夜间|字体|阅读记录|目次|前へ|次へ|前のページ|次のページ|しおり|Index|Table of Contents|Prev(ious)?|Next|Home|Top|Page)/gi;
+const NAV_HEAD=/^[\s【\[(（]*(快捷入口|快速导航|相关推荐|相关阅读|热门推荐|猜你喜欢|推荐阅读|排行榜|热门小说|同类推荐|本书标签|标签)\s*[:：|｜]?/;
+function isNavLine(l){if(!l||l.length>80)return false;if(NAV_HEAD.test(l))return true;
+  const rest=l.replace(NAV_WORDS,'').replace(/[\s|｜\/·•、，,：:<>«»←→\-—_\[\]【】()（）\d]/g,'');return rest.length===0&&l.replace(/\s/g,'').length>1}
 function cleanSrc(src){const ls=src.replace(/\r/g,'').split('\n'),out=[];
   for(let i=0;i<ls.length;i++){const l=ls[i].trim();
     if(NOTE_RE.test(l)){if(i>ls.length*0.6)break;continue}            // 끝부분의 작가의 말은 그 뒤까지 통째로 뺌
-    if(l&&l.length<100&&AD_RE.test(l))continue;out.push(ls[i])}
+    if(l&&l.length<100&&AD_RE.test(l))continue;if(isNavLine(l))continue;out.push(ls[i])}
   return out.join('\n').replace(/\n{3,}/g,'\n\n').trim()}
 /* 이전 화의 마지막 번역 문단 (다음 화 첫 요청의 문맥용) */
 async function prevTailOf(nvId,no,prevUrl){const cs=await chaptersOf(nvId);
@@ -769,7 +774,9 @@ function findLink(doc,base,re,rel){
   const r=rel&&doc.querySelector(`link[rel="${rel}"],a[rel="${rel}"]`);if(r?.getAttribute('href'))return new URL(r.getAttribute('href'),base).href;
   for(const a of doc.querySelectorAll('a[href]')){const h=a.getAttribute('href');if(!h||/^(javascript:|#)/i.test(h))continue;if(re.test(linkText(a)))return new URL(h,base).href}
   return null}
-function textOf(el){const c=el.cloneNode(true);c.querySelectorAll('script,style,noscript,iframe,ins,button,select,form,rt').forEach(e=>e.remove());
+function textOf(el){const c=el.cloneNode(true);c.querySelectorAll('script,style,noscript,iframe,ins,button,select,form,rt,nav').forEach(e=>e.remove());
+  c.querySelectorAll('div,p,ul,ol,span,td,section').forEach(e=>{if(!c.contains(e))return;const t=e.textContent.replace(/\s+/g,'');if(!t||t.length>200)return;   // 글자 대부분이 링크인 짧은 덩어리 = 메뉴
+    const lt=[...e.querySelectorAll('a')].reduce((n,a)=>n+a.textContent.replace(/\s+/g,'').length,0);if(lt>=t.length*0.8)e.remove()});
   c.querySelectorAll('br').forEach(b=>b.replaceWith('\n'));c.querySelectorAll('p,div,h1,h2,h3,li').forEach(p=>p.append('\n\n'));
   return c.textContent.replace(/[\u00a0\u3000]/g,' ').split('\n').map(s=>s.trim()).join('\n').replace(/\n{3,}/g,'\n\n').trim()}
 function mainContent(doc){
@@ -779,6 +786,8 @@ function mainContent(doc){
   doc.querySelectorAll('div,article,section,td,main').forEach(e=>{const len=e.textContent.length,links=[...e.querySelectorAll('a')].reduce((n,a)=>n+a.textContent.length,0);
     const s=(len-links*2)+[...e.children].filter(c=>/^(P|BR)$/.test(c.tagName)).length*40;if(s>score){score=s;best=e}});
   return best}
+/* 페이지 번호 표시를 뺀 화 제목: "第12章 xx(2/3)" "第12章 xx 第2页" → "第12章 xx" */
+const baseTitle=t=>(t||'').replace(/\s+/g,'').replace(/[（(\[【]?(第?\d+[\/／]\d+页?|第\d+页|\d+)[)）\]】]$/,'').replace(/(第\d+页|\d+[\/／]\d+)$/,'').replace(/[_\-－—:：]+$/,'');
 async function fetchPage(url,signal){
   const doc=await fetchHtml(url,signal);
   const el=mainContent(doc);let text=el?textOf(el):'';
@@ -788,7 +797,10 @@ async function fetchPage(url,signal){
   // 한 화가 여러 페이지로 나뉜 사이트(…_2.html): 이어 붙이기
   let pageDoc=doc,pageUrl=url;
   for(let k=0;k<10;k++){const pn=findLink(pageDoc,pageUrl,PAGE_RE);const stem=pageUrl.replace(/(_\d+)?\.\w+$/,'');
-    if(!pn||!pn.startsWith(stem+'_'))break;pageUrl=pn;pageDoc=await fetchHtml(pn,signal);const e2=mainContent(pageDoc);if(!e2)break;text+='\n'+textOf(e2);
+    if(!pn||!pn.startsWith(stem+'_'))break;const pd=await fetchHtml(pn,signal);
+    const t2=TITLE_SEL.map(s=>pd.querySelector(s)?.textContent.trim()).find(Boolean)||pd.title||'';
+    if(title&&t2&&baseTitle(t2)!==baseTitle(title)){next=next&&next!==url?next:pn;break}   // 제목이 다르면 다음 화 → 이어 붙이지 않음
+    pageUrl=pn;pageDoc=pd;const e2=mainContent(pageDoc);if(!e2)break;text+='\n'+textOf(e2);
     next=findLink(pageDoc,pn,NEXT_RE,'next')||next}
   if(next===url)next=null;if(prev===url)prev=null;
   const meta=n=>doc.querySelector(`meta[property="${n}"],meta[name="${n}"]`)?.content?.trim();
