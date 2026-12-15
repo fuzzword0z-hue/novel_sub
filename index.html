@@ -10,6 +10,14 @@
 <meta name="referrer" content="no-referrer">
 <meta name="theme-color" content="#1e1f24">
 <title>개인 번역기</title>
+<!-- 폰 홈 화면에 앱으로 설치 (PWA) -->
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="번역기">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <style>
 /* 읽기 글꼴 (fonts/ 폴더에 직접 보관, 고를 때만 내려받음) */
 @font-face{font-family:'KoPubWorldBatang';src:url('fonts/KoPubWorldBatang-Medium.woff2') format('woff2');font-weight:400;font-display:swap}
@@ -178,6 +186,12 @@ body.readmode.immersive .nav{transform:translateY(110%)}
     <div class="row"><input id="bmk" readonly><button id="bmkCopy" style="flex:0">복사</button></div>
     <div class="muted">PC: 아래 링크를 북마크바로 끌어다 놓기 · 폰(크롬): 아무 페이지나 북마크한 뒤 북마크 주소를 위 코드로 바꾸고, 소설 페이지 주소창에 북마크 이름을 입력해 실행</div>
     <a id="bmkLink" href="#">📖 번역하기</a>
+  </div>
+  <div class="card" id="appCard">
+    <b>📱 앱으로 설치</b>
+    <div class="muted">홈 화면에 아이콘이 생기고, 주소창 없이 앱처럼 열립니다. 저장해 둔 화는 인터넷이 없어도 읽을 수 있어요.</div>
+    <div class="row" style="margin-top:8px"><button id="instBtn" class="pri">앱으로 설치</button></div>
+    <div id="instHelp" class="muted" style="margin-top:6px;white-space:pre-line"></div>
   </div>
   <div class="card">
     <b>백업</b>
@@ -810,12 +824,30 @@ $('#impFile').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{cons
   for(const n of d.novels)await put('novels',n);for(const c of d.chapters)await put('chapters',c);
   Object.assign(S,d.settings,{apiKey:S.apiKey,workerToken:S.workerToken});saveS();applyLook();bindSet();await loadNovel(S.novel);toast('복원 완료')}catch(err){toast('불러오기 실패: '+err.message,4000)}e.target.value=''};
 
+/* ---------- 앱 설치 (PWA) ---------- */
+let instEvt=null;
+const standalone=()=>matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
+function instUI(){const b=$('#instBtn'),h=$('#instHelp');if(!b)return;
+  const ua=navigator.userAgent,ios=/iPhone|iPad|iPod/.test(ua)||(/Macintosh/.test(ua)&&navigator.maxTouchPoints>1),sam=/SamsungBrowser/.test(ua),inapp=/KAKAOTALK|NAVER|Instagram|FBAN|FBAV|Line\//.test(ua);
+  if(standalone()){b.disabled=true;b.textContent='설치된 앱에서 실행 중';h.textContent='공유 메뉴에서 "번역기"를 고르면 그 페이지가 바로 번역됩니다 (안드로이드).';return}
+  b.disabled=false;b.textContent='앱으로 설치';
+  h.textContent=instEvt?'버튼을 누르면 설치 창이 뜹니다.'
+   :inapp?'카카오톡·네이버 등 앱 안의 브라우저에서는 설치할 수 없어요. 오른쪽 위 메뉴 → "다른 브라우저로 열기"(크롬·삼성 인터넷·사파리)로 연 뒤 다시 눌러 주세요.'
+   :ios?'아이폰·아이패드(사파리):\n① 아래쪽(또는 위쪽) 공유 버튼 ⬆️ 누르기\n② "홈 화면에 추가" 선택 → 오른쪽 위 "추가"'
+   :sam?'삼성 인터넷:\n① 아래쪽 메뉴 ☰ 누르기\n② "현재 페이지 추가" → "홈 화면"\n(주소창 오른쪽에 ⬇ 설치 아이콘이 보이면 그걸 눌러도 됩니다)'
+   :'크롬:\n① 오른쪽 위 ⋮ 메뉴 누르기\n② "앱 설치" 또는 "홈 화면에 추가" 선택\n(메뉴에 안 보이면 페이지를 한 번 새로고침한 뒤 다시 확인해 주세요)'}
+addEventListener('beforeinstallprompt',e=>{e.preventDefault();instEvt=e;instUI()});
+addEventListener('appinstalled',()=>{instEvt=null;toast('설치 완료! 홈 화면에서 "번역기"를 여세요',4000);instUI()});
+$('#instBtn').onclick=async()=>{if(instEvt){instEvt.prompt();const r=await instEvt.userChoice.catch(()=>null);instEvt=null;if(r?.outcome!=='accepted')toast('설치를 취소했어요');instUI()}else{instUI();$('#instHelp').scrollIntoView({block:'center',behavior:'smooth'})}};
+if('serviceWorker' in navigator&&/^https?:$/.test(location.protocol))addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(e=>console.warn('SW',e)));
+instUI();
+
 /* ---------- 시작 ---------- */
 (async()=>{await openDB();navigator.storage?.persist?.();await loadNovel(S.novel);applyLook();bindSet();
   if(!S.apiKey)toast('설정 탭에서 Google API 키를 입력하세요',4000);
   if(S.lastBackup&&Date.now()-S.lastBackup>7*864e5)setTimeout(()=>toast('백업한 지 일주일이 넘었어요 (설정 → 백업)',4000),4500);
-  const qu=new URLSearchParams(location.search).get('url');
-  if(qu){history.replaceState(null,'',location.pathname);goUrl(qu)}else show(novel?.last?'lib':'tr')})();
+  const qp=new URLSearchParams(location.search),qu=qp.get('url')||((qp.get('text')||'')+' '+(qp.get('title')||'')).match(/https?:\/\/\S+/)?.[0];
+  if(qu){history.replaceState(null,'',location.pathname);$('#srcUrl').value=qu;goUrl(qu)}else show(novel?.last?'lib':'tr')})();
 </script>
 </body>
 </html>
