@@ -442,7 +442,7 @@ $('#bulkGo').onclick=async()=>{
       if(sig.aborted)break;const c=list[k],head=`${k+1}/${list.length} · ${c.no}화 ${shortTitle(c.title,nv.title)||''}`,t0=Date.now();
       st.textContent=`${head}\n준비 중…`;
       let src=c.src,extra={};
-      if(refetch&&c.srcUrl){try{st.textContent=`${head}\n원문 페이지 다시 가져오는 중…`;const pg=await fetchPage(c.srcUrl,sig);src=pg.text;extra=pg.bookPaged?{title:pg.title||c.title,nextUrl:pg.next,prevUrl:pg.prev,...(pg.pageNo!=null?{no:pg.pageNo}:{})}:{title:pg.title||c.title,nextUrl:c.nextUrl||pg.next,prevUrl:c.prevUrl||pg.prev}}
+      if(refetch&&c.srcUrl){try{st.textContent=`${head}\n원문 페이지 다시 가져오는 중…`;const pg=await fetchPage(c.srcUrl,sig,{bookPaged:nv.bookPaged});if(pg.bookPaged&&!nv.bookPaged){nv.bookPaged=true;await put('novels',nv)}src=pg.text;extra=pg.bookPaged?{title:pg.title||c.title,nextUrl:pg.next,prevUrl:pg.prev,...(pg.pageNo!=null?{no:pg.pageNo}:{})}:{title:pg.title||c.title,nextUrl:c.nextUrl||pg.next,prevUrl:c.prevUrl||pg.prev}}
         catch(e){if(e.name==='AbortError')break;fails.push(`${c.no}화: 원문 페이지를 못 가져와 저장된 원문으로 번역 (${e.message.slice(0,50)})`)}}
       else if(!c.paras)src=c.src;
       try{
@@ -1060,7 +1060,20 @@ function mainContent(doc){
   return best}
 /* 페이지 번호 표시를 뺀 화 제목: "第12章 xx(2/3)" "第12章 xx 第2页" → "第12章 xx" */
 const baseTitle=t=>(t||'').replace(/\s+/g,'').replace(/[（(\[【]?(第?\d+[\/／]\d+页?|第\d+页|\d+)[)）\]】]$/,'').replace(/(第\d+页|\d+[\/／]\d+)$/,'').replace(/[_\-－—:：]+$/,'');
-async function fetchPage(url,signal){
+/* 책 한 권을 페이지로 잘라 올린 사이트인지 (페이지 = 화로 저장, 이어 붙이지 않음)
+   ① 주소 끝 번호(_17.html)와 제목 끝 번호((17))가 같고 제목에 第N章이 없음
+   ② 주소에 _숫자가 있고 본문 첫 줄이 第N章 (단 제목이 "第12章(2/3)"처럼 한 화의 몇 쪽째를 뜻하면 제외)
+   ③ 본문 중간(셋째 줄부터)에 第N章 */
+const TITLE_CH=/第\s*[0-9０-９零〇一二三四五六七八九十百千万两]+\s*[章回节節話话]/;
+function bookPagedOf(url,title,text){
+  const un=url.match(/_(\d+)\.\w+$/)?.[1],tn=(title||'').match(/[(（](\d+)[)）]\s*$/)?.[1];
+  if(un&&tn&&+un===+tn&&!TITLE_CH.test(title))return'주소·제목 번호';
+  const first=text.split('\n').map(x=>x.trim()).find(Boolean)||'';
+  const partOf=baseTitle(title)!==(title||'').replace(/\s+/g,'')&&!/[(（]\d+[)）]\s*$/.test(title);   // 第12章(2/3), 第2页 꼴
+  if(un&&first.length<=40&&H_SRC.test(first)&&!partOf)return'첫 줄 장 제목';
+  if(midHeads(text)>0)return'본문 중간 장 제목';
+  return''}
+async function fetchPage(url,signal,{bookPaged:force=false}={}){
   const doc=await fetchHtml(url,signal);
   const el=mainContent(doc);let text=el?textOf(el):'';
   if(text.length<50)throw new Error(`본문을 찾지 못했습니다 (가져온 페이지 제목: "${(doc.title||'없음').slice(0,40)}") — 목차가 아닌 본문 페이지 주소인지, 로그인이 필요한 화인지 확인하세요`);
@@ -1069,7 +1082,7 @@ async function fetchPage(url,signal){
   // 한 화가 여러 페이지로 나뉜 사이트(…_2.html): 이어 붙이기
   let pageDoc=doc,pageUrl=url;
   const stem0=url.replace(/(_\d+)?\.\w+$/,'');
-  let bookPaged=midHeads(text)>0;
+  let bookPaged=!!force||!!bookPagedOf(url,title,text);
   if(bookPaged){   // 페이지마다 따로 저장: 다음/이전 페이지를 다음/이전 화로
     const pn=findLink(doc,url,PAGE_RE),pp=findLink(doc,url,PAGE_PREV_RE);
     if(!next&&pn&&pn.startsWith(stem0))next=pn;if(!prev&&pp&&pp.startsWith(stem0))prev=pp}
@@ -1079,7 +1092,8 @@ async function fetchPage(url,signal){
     if(title&&t2&&baseTitle(t2)!==baseTitle(title)){next=next&&next!==url?next:pn;break}   // 제목이 다르면 다음 화 → 이어 붙이지 않음
     const e2=mainContent(pd);if(!e2)break;const t3=textOf(e2);
     if(midHeads(t3)>0){bookPaged=true;next=pn;break}   // 다음 페이지에서 새 장이 시작되면 이어 붙이지 않음
-    pageUrl=pn;pageDoc=pd;text+='\n'+t3;
+    const t4=t3.replace(/^\s*([^\n]{1,60})\n/,(m,l)=>baseTitle(l)===baseTitle(title)?'':m);   // 쪽마다 되풀이되는 화 제목 줄은 뺌
+    pageUrl=pn;pageDoc=pd;text+='\n'+t4;
     next=findLink(pageDoc,pn,NEXT_RE,'next')||next}
   if(next===url)next=null;if(prev===url)prev=null;
   const meta=n=>doc.querySelector(`meta[property="${n}"],meta[name="${n}"]`)?.content?.trim();
@@ -1090,13 +1104,18 @@ async function fetchPage(url,signal){
 
 /* 주소 → 작품 찾기(없으면 새로 만들기) */
 const bookKeyOf=u=>{const x=new URL(u);return x.host+x.pathname.replace(/\/+$/,'').replace(/\/[^/]*$/,'')};
+/* 주소만으로 미리 작품 찾기 (가져오기 전에 그 작품이 '페이지 = 화' 사이트인지 알기 위해) */
+async function novelForUrl(url){const ns=await getAll('novels'),key=bookKeyOf(url);
+  const by=(await getAll('chapters')).find(c=>c.srcUrl===url||c.nextUrl===url);
+  return(by&&ns.find(n=>n.id===by.novelId))||ns.find(n=>n.bookKey===key)||null}
 async function resolveNovel(url,page){
   const key=bookKeyOf(url),ns=await getAll('novels'),all=await getAll('chapters');
   const byPrev=page.prev&&all.find(c=>c.srcUrl===page.prev);
   let nv=(byPrev&&ns.find(n=>n.id===byPrev.novelId))||ns.find(n=>n.bookKey===key);
   if(!nv&&novel&&!novel.bookKey&&!(await chaptersOf(novel.id)).length)nv=novel; // 방금 만든 빈 작품이면 그걸 사용
   if(!nv){nv={id:uid(),title:page.book,glossary:[],updated:Date.now()};toast(`새 작품 "${page.book}" 추가 (서재에서 이름 변경 가능)`,3500)}
-  if(!nv.bookKey)nv.bookKey=key;await put('novels',nv);
+  if(!nv.bookKey)nv.bookKey=key;if(page.bookPaged)nv.bookPaged=true;   // 한 번 판정되면 이 작품은 계속 한 페이지 = 한 화
+  await put('novels',nv);
   if(novel?.id===nv.id)nv=Object.assign(novel,nv);
   const cs=await chaptersOf(nv.id);
   const no=page.pageNo!=null?page.pageNo:byPrev?byPrev.no+1:(cs.length?cs[cs.length-1].no+1:(+(page.title.match(/第\s*(\d+)\s*[章话話回节節]/)||page.title.match(/(\d+)/)||[])[1]||1));
@@ -1107,7 +1126,7 @@ const pending=new Map();
 function urlToChapter(url,{onText=()=>{},onStatus=()=>{},onStep=()=>{},signal,quiet=false}={}){
   if(pending.has(url)){onStep(2,'미리 번역 중인 화를 기다리는 중…');return pending.get(url)}
   const p=(async()=>{
-    onStep(1,'소설 페이지 가져오는 중… (Cloudflare Worker)');const page=await fetchPage(url,signal);
+    onStep(1,'소설 페이지 가져오는 중… (Cloudflare Worker)');const page=await fetchPage(url,signal,{bookPaged:(await novelForUrl(url))?.bookPaged});
     const{nv,no}=await resolveNovel(url,page);
     onStatus(nv,no,page);onStep(2,`본문 ${page.text.length.toLocaleString()}자 가져옴 · Gemini 응답 기다리는 중…`);
     const{ko,paras,src,added,missing,hanja,failed,run,done}=await translateText(nv,page.text,detectLang(page.text),(t,i,n)=>onText(t,i,n,nv,no,page),signal,m=>onStep(2,m),{prevTail:await prevTailOf(nv.id,no,page.prev)});
