@@ -94,6 +94,12 @@ body.readmode.immersive .nav{transform:translateY(110%)}
   <div id="novelList" class="list"></div>
   <div id="chapterBox" class="card hide">
     <div class="row"><b id="curNovelName"></b><button id="contBtn" class="pri" style="flex:0">이어 읽기</button></div>
+    <div id="aheadBox" class="card hide" style="margin:10px 0">
+      <b>다음 화 여러 개 미리 번역</b>
+      <div class="muted" id="aheadInfo"></div>
+      <div class="row" style="margin-top:8px"><select id="aheadN" style="flex:0;min-width:90px"><option value="3">3화</option><option value="5" selected>5화</option><option value="10">10화</option><option value="20">20화</option></select><button id="aheadGo" class="pri">미리 번역 시작</button><button id="aheadStop" class="hide">중지</button></div>
+      <div id="aheadStat" style="margin-top:8px;white-space:pre-wrap"></div>
+    </div>
     <div id="chapterList" class="list"></div>
     <div id="bulkBox" class="card hide" style="margin-top:12px">
       <b>예전 방식 화 한꺼번에 다시 번역</b>
@@ -256,7 +262,7 @@ function shortTitle(t,book){t=(t||'').trim();if(book&&t.startsWith(book)){const 
 async function renderLib(){
   const ns=(await getAll('novels')).sort((a,b)=>(b.updated||0)-(a.updated||0));
   $('#novelList').innerHTML=ns.length?ns.map(n=>`<div class="item" data-id="${n.id}"><span class="t">${n.id===novel?.id?'▶ ':''}${esc(n.title)}</span><span class="m">용어 ${n.glossary.length}</span></div>`).join(''):'<p class="muted">작품을 먼저 추가하세요.</p>';
-  $$('#novelList .item').forEach(e=>e.onclick=async()=>{if(bulk&&bulk.nv!==e.dataset.id){toast('다시 번역이 끝난 뒤 작품을 바꿔 주세요');return}if(!bulk)$('#bulkStat').textContent='';await loadNovel(e.dataset.id);renderLib()});
+  $$('#novelList .item').forEach(e=>e.onclick=async()=>{if((bulk&&bulk.nv!==e.dataset.id)||((ahead||hanRun)&&novel?.id!==e.dataset.id)){toast('진행 중인 번역이 끝난 뒤 작품을 바꿔 주세요');return}if(!bulk)$('#bulkStat').textContent='';if(!ahead&&novel?.id!==e.dataset.id)$('#aheadStat').textContent='';await loadNovel(e.dataset.id);renderLib()});
   $('#chapterBox').classList.toggle('hide',!novel);if(!novel)return;
   $('#curNovelName').textContent=novel.title;
   const cs=await chaptersOf(novel.id);
@@ -268,6 +274,7 @@ async function renderLib(){
   const hc=cs.filter(c=>hanParas(c).length),hn=hc.reduce((a,c)=>a+hanParas(c).length,0);
   $('#hanBox').classList.toggle('hide',!hc.length&&!hanRun&&!$('#hanStat').textContent);if(!hanRun)$('#hanGo').classList.toggle('hide',!hc.length);
   if(!hanRun)$('#hanInfo').textContent=`${hc.length}개 화에서 한자가 그대로 남은 문단 ${hn}개를 찾았어요. 그 문단만 다시 번역하니 비용은 아주 적어요.`;
+  aheadUI(cs);
   $$('#chapterList .item').forEach(e=>e.onclick=()=>openCh(e.dataset.id));
   $('#contBtn').disabled=!novel.last;
 }
@@ -276,7 +283,7 @@ let bulk=null;
 $('#bulkStop').onclick=()=>{bulk?.ctl.abort();$('#bulkStat').textContent+='\n중지하는 중… (지금 화까지만 정리)'};
 $('#bulkGo').onclick=async()=>{
   if(!novel)return;if(!S.apiKey){toast('설정 탭에서 API 키를 먼저 넣어 주세요');return}
-  if(busy){toast('다른 화를 번역 중입니다. 끝난 뒤 다시 눌러 주세요');return}
+  if(busy||ahead||hanRun){toast('다른 번역이 끝난 뒤 다시 눌러 주세요');return}
   const nv=novel,list=(await chaptersOf(nv.id)).filter(c=>!c.paras),refetch=$('#bulkRefetch').checked;
   if(!list.length)return;
   if(!confirm(`${list.length}개 화를 다시 번역할까요?\n\n· 화마다 번역 비용이 들어요\n· 진행 중엔 화면을 켜 두세요 (화면이 꺼지면 멈출 수 있어요)\n· 중간에 멈춰도 끝난 화는 저장되고, 다시 누르면 남은 화부터 이어서 해요`))return;
@@ -308,13 +315,51 @@ $('#bulkGo').onclick=async()=>{
     bulk=null;$('#bulkGo').classList.toggle('hide',!left);$('#bulkStop').classList.add('hide');$('#bulkRefetch').disabled=!S.workerUrl;
     toast(`${ok}개 화를 다시 번역했어요`);if(tab==='lib')renderLib()}
 };
+/* ---------- 다음 화 여러 개 미리 번역 ----------
+   읽는 중인 화(없으면 마지막 화)에서 [다음 화] 링크를 따라가며, 이미 번역한 화는 건너뛰고 새 화를 N개 번역해 둔다 */
+let ahead=null;
+function aheadFrom(cs){const cur=cs.find(c=>c.id===novel?.last?.ch)||cs[cs.length-1];if(!cur)return null;
+  const byUrl=new Map(cs.filter(c=>c.srcUrl).map(c=>[c.srcUrl,c]));let c=cur,seen=new Set();
+  while(c.nextUrl&&byUrl.has(c.nextUrl)&&!seen.has(c.id)){seen.add(c.id);c=byUrl.get(c.nextUrl)}   // 이미 번역해 둔 화는 건너뜀
+  return{cur,last:c,ready:seen.size}}
+function aheadUI(cs){const box=$('#aheadBox');if(ahead){box.classList.remove('hide');return}
+  const a=cs.length&&aheadFrom(cs);const can=a&&a.last.nextUrl&&S.workerUrl;
+  box.classList.toggle('hide',!a||!a.cur.srcUrl);if(!a)return;
+  $('#aheadGo').disabled=!can;
+  $('#aheadInfo').textContent=!S.workerUrl?'설정 탭에서 Worker 주소를 먼저 넣어 주세요.'
+    :!a.last.nextUrl?`${a.last.no}화에서 다음 화 링크를 찾지 못했어요. (마지막 화이거나 사이트가 링크를 숨김)`
+    :`읽는 중: ${a.cur.no}화${a.ready?` · 그 뒤로 ${a.ready}개 화는 이미 번역됨`:''} → ${a.last.no+1}화부터 번역합니다. 진행 중엔 화면을 켜 두세요.`}
+$('#aheadStop').onclick=()=>{ahead?.abort();$('#aheadStat').textContent+='\n중지하는 중… (지금 화까지만 마무리)'};
+$('#aheadGo').onclick=async()=>{
+  if(!novel)return;if(!S.apiKey){toast('설정 탭에서 API 키를 먼저 넣어 주세요');return}
+  if(bulk||hanRun){toast('다른 일괄 작업이 끝난 뒤 다시 눌러 주세요');return}
+  const N=+$('#aheadN').value,nv=novel,st=$('#aheadStat');st.textContent='시작하는 중…';
+  ahead=new AbortController();const sig=ahead.signal;let done=0,lock=null;const notes=[];
+  try{lock=await navigator.wakeLock?.request('screen')}catch{}
+  $('#aheadGo').classList.add('hide');$('#aheadStop').classList.remove('hide');$('#aheadN').disabled=true;
+  try{
+    while(done<N&&!sig.aborted){
+      const a=aheadFrom(await chaptersOf(nv.id));const url=a?.last.nextUrl;
+      if(!url){notes.push(`${a?.last.no??'?'}화 다음 링크가 없어 멈췄어요`);break}
+      const head=`${done+1}/${N} · ${a.last.no+1}화`,t0=Date.now();st.textContent=`${head}\n준비 중…`;
+      try{const r=await urlToChapter(url,{signal:sig,quiet:true,onStep:(i,m)=>{st.textContent=`${head} · ${Math.round((Date.now()-t0)/1000)}초\n${m}`}});
+        done++;if(r.missing||r.hanja)notes.push(`${r.ch.no}화: ${r.missing?`누락 ${r.missing}`:''}${r.missing&&r.hanja?' · ':''}${r.hanja?`한자 남음 ${r.hanja}`:''}`);
+        if(tab==='lib')renderLib()}
+      catch(e){if(e.name==='AbortError')break;notes.push(`${a.last.no+1}화: ${e.message.split('\n')[0].slice(0,90)}`);break}   // 실패하면 다음 화 주소를 알 수 없어 멈춤
+    }
+  }finally{
+    try{await lock?.release()}catch{}ahead=null;
+    st.textContent=`${sig.aborted?'⏸ 중지했어요':'✅ 끝났어요'} · ${done}개 화 미리 번역`+(notes.length?'\n'+notes.join('\n'):'');
+    $('#aheadGo').classList.remove('hide');$('#aheadStop').classList.add('hide');$('#aheadN').disabled=false;
+    toast(`${done}개 화를 미리 번역해 두었어요`);if(tab==='lib')renderLib()}
+};
 /* ---------- 한자가 남은 문단만 골라 다시 번역 ---------- */
 function hanParas(c){return c.paras?c.paras.map((t,i)=>t&&leftover(t)?i:-1).filter(i=>i>=0):[]}
 let hanRun=null;
 $('#hanStop').onclick=()=>{hanRun?.abort();$('#hanStat').textContent+='\n중지하는 중…'};
 $('#hanGo').onclick=async()=>{
   if(!novel)return;if(!S.apiKey){toast('설정 탭에서 API 키를 먼저 넣어 주세요');return}
-  if(busy||bulk){toast('다른 번역이 끝난 뒤 다시 눌러 주세요');return}
+  if(busy||bulk||ahead){toast('다른 번역이 끝난 뒤 다시 눌러 주세요');return}
   const nv=novel,list=(await chaptersOf(nv.id)).filter(c=>hanParas(c).length),st=$('#hanStat');if(!list.length)return;
   hanRun=new AbortController();const sig=hanRun.signal;let fixed=0,left=0,lock=null;
   try{lock=await navigator.wakeLock?.request('screen')}catch{}
@@ -720,17 +765,17 @@ async function resolveNovel(url,page){
 
 /* 주소 하나 → 번역된 화 (화면과 무관한 공통 처리) */
 const pending=new Map();
-function urlToChapter(url,{onText=()=>{},onStatus=()=>{},onStep=()=>{},signal}={}){
+function urlToChapter(url,{onText=()=>{},onStatus=()=>{},onStep=()=>{},signal,quiet=false}={}){
   if(pending.has(url)){onStep(2,'미리 번역 중인 화를 기다리는 중…');return pending.get(url)}
   const p=(async()=>{
     onStep(1,'소설 페이지 가져오는 중… (Cloudflare Worker)');const page=await fetchPage(url,signal);
     const{nv,no}=await resolveNovel(url,page);
     onStatus(nv,no,page);onStep(2,`본문 ${page.text.length.toLocaleString()}자 가져옴 · Gemini 응답 기다리는 중…`);
     const{ko,paras,src,added,missing,hanja}=await translateText(nv,page.text,detectLang(page.text),(t,i,n)=>onText(t,i,n,nv,no,page),signal,m=>onStep(2,m),{prevTail:await prevTailOf(nv.id,no,page.prev)});
-    if(missing||hanja)toast(`${missing?missing+'개 문단을 번역하지 못했어요. ':''}${hanja?'한자가 남은 문단 '+hanja+'개가 있어요. ':''}읽기 화면에서 ⚠ 표시를 눌러 다시 번역하세요`,5000);
+    if(!quiet&&(missing||hanja))toast(`${missing?missing+'개 문단을 번역하지 못했어요. ':''}${hanja?'한자가 남은 문단 '+hanja+'개가 있어요. ':''}읽기 화면에서 ⚠ 표시를 눌러 다시 번역하세요`,5000);
     onStep(3,'저장 중…');
     const ch=await saveChapter(nv,{no,title:page.title,src,ko,paras,srcUrl:url,nextUrl:page.next,prevUrl:page.prev},c=>c.srcUrl===url);
-    return{ch,nv,added}})();
+    return{ch,nv,added,missing,hanja}})();
   pending.set(url,p);p.finally(()=>pending.delete(url)).catch(()=>{});return p}
 
 /* 주소로 번역 — 화면 */
