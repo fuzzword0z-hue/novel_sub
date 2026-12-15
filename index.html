@@ -105,10 +105,12 @@ body.readmode.immersive .nav{transform:translateY(110%)}
     </div>
     <div id="chapterList" class="list"></div>
     <div id="bulkBox" class="card hide" style="margin-top:12px">
-      <b>예전 방식 화 한꺼번에 다시 번역</b>
+      <b>저장된 화 한꺼번에 다시 번역</b>
+      <div class="row" style="margin-top:8px;align-items:center;gap:6px"><input id="bulkFrom" type="number" inputmode="numeric" min="1" style="flex:0 0 76px;width:76px"><span style="white-space:nowrap">화부터</span><input id="bulkTo" type="number" inputmode="numeric" min="1" style="flex:0 0 76px;width:76px"><span style="white-space:nowrap">화까지</span></div>
+      <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="bulkOldOnly" style="width:auto"> 예전 방식으로 번역된 화만</label>
+      <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="bulkRefetch" style="width:auto"> 원문 페이지에서 새로 가져오기 (다음 화나 사이트 메뉴가 섞인 화는 꼭 켜 주세요 · Worker 필요)</label>
       <div class="muted" id="bulkInfo"></div>
-      <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="bulkRefetch" style="width:auto"> 원문 페이지에서 새로 가져오기 (문단 구분이 더 정확해요, Worker 필요)</label>
-      <div class="row" style="margin-top:8px"><button id="bulkGo" class="pri">다시 번역 시작</button><button id="bulkStop" class="hide">중지</button></div>
+      <div class="row" style="margin-top:8px"><button id="bulkGo" class="pri">다시 번역 시작</button><button id="bulkStop" class="hide">중지</button><button id="bulkNew" class="hide">처음부터</button></div>
       <div id="bulkStat" style="margin-top:8px;white-space:pre-wrap"></div>
     </div>
     <div id="hanBox" class="card hide" style="margin-top:12px">
@@ -277,10 +279,7 @@ async function renderLib(){
   $('#curNovelName').textContent=novel.title;
   const cs=await chaptersOf(novel.id);
   $('#chapterList').innerHTML=cs.length?cs.map(c=>{const tt=shortTitle(c.title,novel.title);return`<div class="item" data-id="${c.id}"><span class="t"><b>${c.no}화</b>${tt?' '+esc(tt):''}</span><span class="m">${c.paras?'':'<span class="pill">예전 방식</span>'}${c.paras?.some((t,i)=>!t&&!isTrivial(c.src.split('\n')[i]||''))?'<span class="pill warn">누락</span>':''}${hanParas(c).length?'<span class="pill warn">한자</span>':''}${novel.last?.ch===c.id?'<span class="pill on">읽는 중</span>':''}</span></div>`}).join(''):'<p class="muted">아직 번역한 화가 없습니다. [번역] 탭에서 시작하세요.</p>';
-  const old=cs.filter(c=>!c.paras);
-  $('#bulkBox').classList.toggle('hide',!old.length&&!bulk&&!$('#bulkStat').textContent);if(!bulk)$('#bulkGo').classList.toggle('hide',!old.length);
-  if(!bulk){$('#bulkInfo').textContent=`예전 방식으로 번역된 화 ${old.length}개를 새 방식(문단 번호 맞춤·누락 보충)으로 다시 번역합니다. 한 화씩 차례로 진행되며, 화마다 번역 비용이 들어요.`;
-    $('#bulkRefetch').checked=!!S.workerUrl&&old.some(c=>c.srcUrl);$('#bulkRefetch').disabled=!S.workerUrl;}
+  bulkUI(cs);
   const hc=cs.filter(c=>hanParas(c).length),hn=hc.reduce((a,c)=>a+hanParas(c).length,0);
   $('#hanBox').classList.toggle('hide',!hc.length&&!hanRun&&!$('#hanStat').textContent);if(!hanRun)$('#hanGo').classList.toggle('hide',!hc.length);
   if(!hanRun)$('#hanInfo').textContent=`${hc.length}개 화에서 한자가 그대로 남은 문단 ${hn}개를 찾았어요. 그 문단만 다시 번역하니 비용은 아주 적어요.`;
@@ -289,43 +288,66 @@ async function renderLib(){
   $('#contBtn').disabled=!novel.last;
 }
 /* ---------- 예전 방식 화 한꺼번에 다시 번역 ---------- */
-let bulk=null;
+let bulk=null,bulkCs=[],bulkFor=null,bulkMax=0;
+/* 대상: 범위 안의 화 (예전 방식만 고를 수도 있음). 같은 조건으로 하다 멈췄으면 끝난 화는 건너뜀 */
+function bulkKey(){return[novel?.id,+$('#bulkFrom').value||0,+$('#bulkTo').value||0,$('#bulkOldOnly').checked?1:0,$('#bulkRefetch').checked?1:0].join('|')}
+function bulkList(){const f=+$('#bulkFrom').value||1,t=+$('#bulkTo').value||1e9,old=$('#bulkOldOnly').checked;
+  return bulkCs.filter(c=>c.no>=f&&c.no<=t&&(!old||!c.paras))}
+function bulkResume(list){const j=S.bulkJob;return j&&j.key===bulkKey()?list.filter(c=>c.retr===j.id).length:0}
+function bulkInfo(){if(bulk)return;const list=bulkList(),done=bulkResume(list),old=bulkCs.filter(c=>!c.paras).length;
+  $('#bulkInfo').textContent=list.length?`대상 ${list.length}개 화${old?` (예전 방식 화 ${old}개 있음)`:''}${done?` · 지난번에 ${done}개 끝냄 → 남은 ${list.length-done}개부터 이어서 해요`:''}. 한 화씩 차례로 진행되고, 화마다 번역 비용이 들어요.`:'범위 안에 다시 번역할 화가 없어요.';
+  $('#bulkGo').classList.toggle('hide',!list.length||done>=list.length&&done>0);$('#bulkGo').textContent=done?'이어서 다시 번역':'다시 번역 시작';
+  $('#bulkNew').classList.toggle('hide',!done)}
+function bulkUI(cs){bulkCs=cs;$('#bulkBox').classList.toggle('hide',!cs.length);if(bulk||!cs.length)return;
+  if(bulkFor!==novel.id){bulkFor=novel.id;const old=cs.filter(c=>!c.paras).length;
+    $('#bulkFrom').value=cs[0].no;$('#bulkTo').value=cs[cs.length-1].no;$('#bulkOldOnly').checked=old>0;
+    $('#bulkRefetch').checked=!!S.workerUrl&&cs.some(c=>c.srcUrl);$('#bulkStat').textContent=''}
+  else if(+$('#bulkTo').value===bulkMax)$('#bulkTo').value=cs[cs.length-1].no;   // 끝 화로 두었으면 새로 생긴 화까지 따라감
+  bulkMax=cs[cs.length-1].no;
+  $('#bulkRefetch').disabled=!S.workerUrl;bulkInfo()}
+for(const id of['bulkFrom','bulkTo','bulkOldOnly','bulkRefetch'])$('#'+id).addEventListener('input',bulkInfo),$('#'+id).addEventListener('change',bulkInfo);
+$('#bulkNew').onclick=()=>{S.bulkJob=null;saveS();bulkInfo();toast('처음부터 다시 하도록 바꿨어요')};
 $('#bulkStop').onclick=()=>{bulk?.ctl.abort();$('#bulkStat').textContent+='\n중지하는 중… (지금 화까지만 정리)'};
 $('#bulkGo').onclick=async()=>{
   if(!novel)return;if(!hasKey()){toast('설정 탭에서 API 키를 먼저 넣어 주세요');return}
   if(busy||ahead||hanRun){toast('다른 번역이 끝난 뒤 다시 눌러 주세요');return}
-  const nv=novel,list=(await chaptersOf(nv.id)).filter(c=>!c.paras),refetch=$('#bulkRefetch').checked;
-  if(!list.length)return;
-  if(!confirm(`${list.length}개 화를 다시 번역할까요?\n\n· 화마다 번역 비용이 들어요\n· 진행 중엔 화면을 켜 두세요 (화면이 꺼지면 멈출 수 있어요)\n· 중간에 멈춰도 끝난 화는 저장되고, 다시 누르면 남은 화부터 이어서 해요`))return;
+  bulkCs=await chaptersOf(novel.id);
+  const nv=novel,key=bulkKey(),all=bulkList(),refetch=$('#bulkRefetch').checked;
+  if(!S.bulkJob||S.bulkJob.key!==key){S.bulkJob={key,id:uid()};saveS()}
+  const job=S.bulkJob.id,list=all.filter(c=>c.retr!==job);if(!list.length)return;
+  if(!confirm(`${list.length}개 화를 다시 번역할까요? (${list[0].no}화 ~ ${list[list.length-1].no}화)${refetch?'\n원문 페이지에서 새로 가져와요.':''}\n\n· 화마다 번역 비용이 들어요\n· 지금 번역은 새 번역으로 바뀌어요 (직접 고친 문장도 바뀜)\n· 진행 중엔 화면을 켜 두세요 (화면이 꺼지면 멈출 수 있어요)\n· 중간에 멈춰도 끝난 화는 저장되고, 다시 누르면 남은 화부터 이어서 해요`))return;
   bulk={ctl:new AbortController(),nv:nv.id};const sig=bulk.ctl.signal,st=$('#bulkStat'),fails=[];let ok=0,lock=null;
   try{lock=await navigator.wakeLock?.request('screen')}catch{}
-  $('#bulkGo').classList.add('hide');$('#bulkStop').classList.remove('hide');$('#bulkRefetch').disabled=true;
+  $('#bulkGo').classList.add('hide');$('#bulkNew').classList.add('hide');$('#bulkStop').classList.remove('hide');
+  for(const id of['bulkFrom','bulkTo','bulkOldOnly','bulkRefetch'])$('#'+id).disabled=true;
   try{
     for(let k=0;k<list.length;k++){
-      if(sig.aborted)break;const c=list[k],head=`${k+1}/${list.length} · ${c.no}화 ${c.title||''}`;
+      if(sig.aborted)break;const c=list[k],head=`${k+1}/${list.length} · ${c.no}화 ${shortTitle(c.title,nv.title)||''}`,t0=Date.now();
       st.textContent=`${head}\n준비 중…`;
       let src=c.src,extra={};
-      if(refetch&&c.srcUrl){try{st.textContent=`${head}\n원문 페이지 다시 가져오는 중…`;const pg=await fetchPage(c.srcUrl,sig);src=pg.text;extra={nextUrl:c.nextUrl||pg.next,prevUrl:c.prevUrl||pg.prev}}
-        catch(e){if(e.name==='AbortError')break;st.textContent=`${head}\n원문 페이지를 못 가져와 저장된 원문으로 번역합니다`}}
+      if(refetch&&c.srcUrl){try{st.textContent=`${head}\n원문 페이지 다시 가져오는 중…`;const pg=await fetchPage(c.srcUrl,sig);src=pg.text;extra={title:pg.title||c.title,nextUrl:c.nextUrl||pg.next,prevUrl:c.prevUrl||pg.prev}}
+        catch(e){if(e.name==='AbortError')break;fails.push(`${c.no}화: 원문 페이지를 못 가져와 저장된 원문으로 번역 (${e.message.slice(0,50)})`)}}
+      else if(!c.paras)src=c.src;
       try{
-        const r=await translateText(nv,src,detectLang(src),(t,i,n)=>{st.textContent=`${head}\n번역 중 ${i}/${n}`},sig,m=>{st.textContent=`${head}\n${m}`},{prevTail:await prevTailOf(nv.id,c.no,c.prevUrl||extra.prevUrl)});
-        if(r.failed&&!r.done)throw new Error(r.failed);
-        const saved={...c,...extra,src:r.src,ko:r.ko,paras:r.paras,engine:mergeEngine({},r.run),updated:Date.now()};await put('chapters',saved);await put('novels',nv);ok++;
+        const r=await translateText(nv,src,detectLang(src),(t,i,n)=>{st.textContent=`${head} · ${Math.round((Date.now()-t0)/1000)}초\n번역 중 ${i}/${n}`},sig,m=>{st.textContent=`${head} · ${Math.round((Date.now()-t0)/1000)}초\n${m}`},{prevTail:await prevTailOf(nv.id,c.no,c.prevUrl||extra.prevUrl)});
+        if(r.failed&&!r.done)throw Object.assign(new Error(r.failed),{allFailed:true});
+        const saved={...c,...extra,src:r.src,ko:r.ko,paras:r.paras,engine:mergeEngine({},r.run),retr:job,updated:Date.now()};await put('chapters',saved);await put('novels',nv);ok++;
         if(r.missing)fails.push(`${c.no}화: 문단 ${r.missing}개 누락 (읽기 화면에서 [빠진 문단 이어서 번역])`);
-        if(r.failed){fails.push('→ GPT·Gemini 모두 실패해서 멈췄어요. 잠시 뒤 다시 눌러 주세요');break}
         if(curCh?.id===c.id){curCh=saved;if(tab==='read')renderReader()}
+        if(r.failed){fails.push('→ GPT·Gemini 모두 실패해서 멈췄어요. 잠시 뒤 다시 누르면 이어서 해요');break}
       }catch(e){
         if(e.name==='AbortError')break;
         fails.push(`${c.no}화: ${e.message.split('\n')[0].slice(0,80)}`);
-        if(e.allFailed||/모두 실패|한도|API 키|401|403|PERMISSION/i.test(e.message)){fails.push('→ 계속해도 같은 오류가 날 것 같아 멈췄어요. 원인을 해결한 뒤 다시 눌러 주세요');break}
+        if(e.allFailed||/모두 실패|한도|API 키|401|403|PERMISSION/i.test(e.message)){fails.push('→ 계속해도 같은 오류가 날 것 같아 멈췄어요. 원인을 해결한 뒤 다시 누르면 이어서 해요');break}
       }
     }
   }finally{
     try{await lock?.release()}catch{}
-    const left=(await chaptersOf(nv.id)).filter(c=>!c.paras).length;
-    st.textContent=`${sig.aborted?'⏸ 중지했어요':'✅ 끝났어요'} · ${ok}개 화 다시 번역${left?` · 남은 예전 방식 화 ${left}개`:''}`+(fails.length?'\n\n'+fails.join('\n'):'');
-    bulk=null;$('#bulkGo').classList.toggle('hide',!left);$('#bulkStop').classList.add('hide');$('#bulkRefetch').disabled=!S.workerUrl;
-    toast(`${ok}개 화를 다시 번역했어요`);if(tab==='lib')renderLib()}
+    bulkCs=await chaptersOf(nv.id);const left=bulkList().filter(c=>c.retr!==job).length;
+    if(!left){S.bulkJob=null;saveS()}
+    st.textContent=`${sig.aborted?'⏸ 중지했어요':left?'⏸ 멈췄어요':'✅ 끝났어요'} · ${ok}개 화 다시 번역${left?` · 남은 화 ${left}개 (다시 누르면 이어서)`:''}`+(fails.length?'\n\n'+fails.join('\n'):'');
+    bulk=null;$('#bulkStop').classList.add('hide');for(const id of['bulkFrom','bulkTo','bulkOldOnly','bulkRefetch'])$('#'+id).disabled=false;
+    toast(`${ok}개 화를 다시 번역했어요`);if(tab==='lib')renderLib();else bulkInfo()}
 };
 /* ---------- 다음 화 여러 개 미리 번역 ----------
    읽는 중인 화(없으면 마지막 화)에서 [다음 화] 링크를 따라가며, 이미 번역한 화는 건너뛰고 새 화를 N개 번역해 둔다 */
