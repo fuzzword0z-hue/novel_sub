@@ -308,21 +308,53 @@ const H_KO=/^\s*제\s*(\d+)\s*[장화회절](?=$|[\s:：.,\-—–·(])/,H_KO_SP
 function chapHead(src,ko){const t=(src||ko||'').trim();
   if(!t||t.length>40||/[。！？!?”"」』]$/.test(t))return null;
   let m;
-  if(src){if(m=src.match(H_SRC))return{num:cnNum(m[1].replace(/[０-９]/g,d=>String.fromCharCode(d.charCodeAt(0)-65248)))};if(m=src.match(H_SRC_EN))return{num:+m[1]};if(H_SRC_SP.test(src))return{num:null};return null}
-  if(m=ko.match(H_KO))return{num:+m[1]};if(H_KO_SP.test(ko))return{num:null};return null}
-/* 페이지들을 이어 붙여 장 목록으로. 같은 번호 제목이 페이지마다 반복되면 한 번만 */
-function buildChaps(cs){const chaps=[];let cur=null;
-  const open=(it,head)=>{cur={key:it.c.id+':'+it.i,head,title:'',num:head?.num??null,items:[],pages:[]};chaps.push(cur)};
+  if(src){if(m=src.match(H_SRC))return{num:cnNum(m[1].replace(/[０-９]/g,d=>String.fromCharCode(d.charCodeAt(0)-65248))),kind:/[节節]/.test(m[0])?'sec':'ch'};if(m=src.match(H_SRC_EN))return{num:+m[1],kind:'ch'};if(H_SRC_SP.test(src))return{num:null,kind:'sp'};return null}
+  if(m=ko.match(H_KO))return{num:+m[1],kind:/절\s*$|절[\s:：.,\-—–·(]/.test(m[0])?'sec':'ch'};if(H_KO_SP.test(ko))return{num:null,kind:'sp'};return null}
+/* 장 제목 줄 → "제N장 부제" (번역문의 제삼장·제이장 같은 들쭉날쭉한 표기를 숫자로 통일) */
+function headTitle(it,h){const ko=(it.ko||'').trim();
+  if(h.num==null)return ko||it.src.trim();
+  const sub=ko.replace(/^\s*[【\[]?\s*제\s*[0-9일이삼사오육륙칠팔구십백천영공]+\s*[장화회절]\s*[】\]]?[\s:：.,\-—–·]*/,'').trim();
+  return'제'+h.num+(h.kind==='sec'?'절':'장')+(sub&&sub!==ko?' '+sub:'')}
+/* 페이지들을 이어 붙여 장 목록으로.
+   - 제목 줄만 연달아 3개 이상 = 사이트 목차·최신 장 목록 → 보기에서 숨김
+   - 第N章이 있으면 第N节(소절)은 장으로 안 봄
+   - 번호가 1로 되돌아가면(장마다 1,2,3…으로 다시 매기는 소제목) 그 번호들은 장이 아님 → 1로 돌아가는 곳에서만 새 장
+   - 번호가 뒤로 가거나 같은 번호가 다시 나오면(페이지마다 반복) 장으로 안 봄 */
+function buildChaps(cs){
+  const all=[];
   for(const c of cs){const lines=c.paras?c.src.split('\n'):[],kos=c.paras?c.paras:(c.ko||'').split(/\n+/).filter(x=>x.trim());
     const n=c.paras?lines.length:kos.length;
-    for(let i=0;i<n;i++){const it={c,i,src:c.paras?lines[i]:'',ko:kos[i]||''};
-      const h=chapHead(it.src,it.ko);
-      if(h&&cur&&cur.head&&h.num!=null&&h.num===cur.num){continue}   // 페이지마다 반복되는 같은 장 제목
-      if(h||!cur){open(it,h);if(h){cur.title=(it.ko||it.src).trim();cur.srcTitle=it.src.trim();continue}}
-      cur.items.push(it);if(!cur.pages.includes(c))cur.pages.push(c)}}
-  chaps.forEach((ch,k)=>{ch.seq=k+1;if(!ch.pages.length&&ch.items.length===0)ch.empty=true});
-  const f=chaps[0];if(f&&!f.head&&chaps[1]?.num>1){f.num=chaps[1].num-1;f.title='제'+f.num+'장'}   // 첫 장 제목이 본문에 없으면 다음 장 번호로 짐작
-  return chaps.filter(ch=>!ch.empty)}
+    for(let i=0;i<n;i++){const it={c,i,src:c.paras?lines[i]:'',ko:kos[i]||''};it.h=chapHead(it.src,it.ko);all.push(it)}}
+  const blank=it=>!(it.src||it.ko).trim()||/^[\s*＊·•=\-—_~～#]+$/.test(it.src||it.ko);
+  // 목차 묶음 숨기기
+  for(let k=0;k<all.length;){if(!all[k].h){k++;continue}
+    let j=k,run=[];while(j<all.length&&all[j].c===all[k].c&&(all[j].h||blank(all[j]))){if(all[j].h)run.push(all[j]);j++}
+    if(run.length>=3){let e=j;if(j<all.length&&all[j].c===all[k].c)e=all.indexOf(run[run.length-1]);   // 바로 뒤에 본문이 오면 마지막 제목은 진짜 장 제목
+      for(let q=k;q<e;q++)all[q].skip=true}k=Math.max(j,k+1)}
+  const vis=all.filter(it=>!it.skip);
+  if(vis.some(it=>it.h?.kind==='ch'))for(const it of vis)if(it.h?.kind==='sec')it.h=null;
+  // 번호가 1로 되돌아가는지
+  const nums=vis.filter(it=>it.h&&it.h.num!=null);let resets=0,prev=null,segLen=0;
+  for(const it of nums){if(prev!=null&&it.h.num<prev&&it.h.num<=1){if(segLen>=2)resets++;segLen=0}segLen++;prev=it.h.num}
+  const reset=resets>0;
+  const chaps=[];let cur=null,last=null;
+  const open=(it,head,title)=>{cur={key:it.c.id+':'+it.i,head,title:title||'',num:head?.num??null,items:[],pages:[]};chaps.push(cur)};
+  const add=it=>{if(!cur)open(it,null);cur.items.push(it);if(!cur.pages.includes(it.c))cur.pages.push(it.c)};
+  for(const it of vis){let h=it.h;
+    if(h&&h.num!=null){
+      if(reset){ // 소제목 번호: 1로 돌아가는 곳(또는 맨 처음 1)에서만 새 장, 제목 줄은 본문으로 둠
+        const start=(last==null&&h.num<=1)||(last!=null&&h.num<last&&h.num<=1);last=h.num;
+        if(start){open(it,{num:null,kind:'auto'},'');}
+        add(it);continue}
+      if(last!=null&&h.num<=last){if(h.num===last&&cur?.head)continue;add(it);continue}  // 같은 장 제목 반복은 빼고, 뒤로 가는 번호는 본문
+      last=h.num}
+    if(h){open(it,h,headTitle(it,h));continue}
+    add(it)}
+  chaps.forEach((ch,k)=>{ch.seq=k+1;if(!ch.items.length&&!ch.head)ch.empty=true});
+  const out=chaps.filter(ch=>!ch.empty);
+  if(reset){let k=0;for(const ch of out)if(ch.head?.kind==='auto')ch.title='제'+(++k)+'장'}
+  else{const f=out[0];if(f&&!f.head&&out[1]?.num>1){f.num=out[1].num-1;f.title='제'+f.num+'장'}}   // 첫 장 제목이 본문에 없으면 다음 장 번호로 짐작
+  return out}
 const hasHeads=chaps=>chaps.length>=2&&chaps.some(c=>c.head);
 function chapView(nv,chaps){return nv?.view?nv.view==='chap'&&hasHeads(chaps):hasHeads(chaps)}
 /* 장 하나를 읽기 화면용 가상 화로 */
