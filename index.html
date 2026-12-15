@@ -68,6 +68,9 @@ input[type=checkbox]{width:auto;flex:none;margin:0;padding:0;accent-color:var(--
 .gcat{margin:6px 0;padding:0 12px}.gcat>summary{padding:10px 0;font-weight:600;cursor:pointer}.gcat>summary .muted{font-weight:400}
 #toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#333;color:#fff;padding:10px 16px;border-radius:20px;opacity:0;transition:.3s;pointer-events:none;z-index:9;max-width:90%}
 #toast.show{opacity:.95}
+#updBar{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom,0px) + 72px);z-index:10;display:flex;gap:8px;align-items:center;background:var(--card,#fff);color:var(--fg,#222);border:1px solid var(--acc);border-radius:14px;padding:8px 10px 8px 14px;box-shadow:0 4px 16px rgba(0,0,0,.18);font-family:system-ui;font-size:14px;width:min(420px,calc(100% - 24px));box-sizing:border-box}
+#updBar span{flex:1;min-width:0;line-height:1.3}#updBar small{display:block;opacity:.65;font-size:12px}
+#updBar.hide{display:none}#updBar button{flex:0;padding:6px 12px}#updX{border:0;background:none;color:inherit;padding:6px 4px!important}
 .nav{position:fixed;left:0;right:0;bottom:0;display:flex;gap:6px;padding:8px;background:var(--card);border-top:1px solid var(--line)}
 .nav button{flex:1}
 #reader p.miss{color:#c33;font-family:system-ui;font-size:.85em}
@@ -247,9 +250,11 @@ body.readmode.immersive .nav{transform:translateY(110%)}
     <input type="file" id="impFile" accept=".json,application/json" class="hide">
     <div class="muted" id="lastBk" style="margin-top:6px"></div>
   </div>
+  <div class="muted" style="text-align:center;margin:18px 0 8px">버전 <b id="verInfo"></b> <button id="verChk" style="flex:0;padding:4px 10px;font-size:13px;margin-left:6px">업데이트 확인</button><div id="verMsg" style="font-size:13px;margin-top:4px"></div></div>
 </section>
 </main>
 <div id="toast"></div>
+<div id="updBar" class="hide"><span>새 버전이 있어요</span><button id="updGo" class="pri">새로고침</button><button id="updX" aria-label="닫기">✕</button></div>
 
 <script>
 'use strict';
@@ -1349,7 +1354,31 @@ function instUI(){const b=$('#instBtn'),h=$('#instHelp');if(!b)return;
 addEventListener('beforeinstallprompt',e=>{e.preventDefault();instEvt=e;instUI()});
 addEventListener('appinstalled',()=>{instEvt=null;toast('설치 완료! 홈 화면에서 "번역기"를 여세요',4000);instUI()});
 $('#instBtn').onclick=async()=>{if(instEvt){instEvt.prompt();const r=await instEvt.userChoice.catch(()=>null);instEvt=null;if(r?.outcome!=='accepted')toast('설치를 취소했어요');instUI()}else{instUI();$('#instHelp').scrollIntoView({block:'center',behavior:'smooth'})}};
-if('serviceWorker' in navigator&&/^https?:$/.test(location.protocol))addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(e=>console.warn('SW',e)));
+/* ---------- 버전·업데이트 확인 ----------
+   APP_VER는 코드를 고쳐 올릴 때마다 바뀜(수정 날짜·시각, 한국 시간). 서버의 index.html을 캐시 없이 받아 APP_VER가 다르면 새로고침 안내.
+   번역 중에는 자동으로 새로고침하지 않고, 사용자가 [새로고침]을 눌러도 번역이 끝난 뒤에만 함. */
+const APP_VER='2026-12-16 08:43';
+$('#verInfo').textContent=APP_VER;
+let swReg=null,newVer=null,lastChk=0;
+const working=()=>!!(busy||bulk||ahead||hanRun||toneRun||fillAbort||preBusy);
+async function checkUpdate(manual=false){
+  if(!/^https?:$/.test(location.protocol))return;
+  if(!manual&&Date.now()-lastChk<30000)return;lastChk=Date.now();
+  try{swReg?.update().catch(()=>{});
+    const r=await fetch('index.html?vchk='+Date.now(),{cache:'no-store'});if(!r.ok)throw new Error(r.status);
+    const v=(await r.text()).match(/const APP_VER='([^']+)'/)?.[1];
+    if(v&&v!==APP_VER){newVer=v;$('#updBar span').innerHTML=`새 버전이 있어요<small>${esc(v)}</small>`;$('#updBar').classList.remove('hide');if(manual)$('#verMsg').textContent=`새 버전 ${v}이 있어요`}
+    else if(manual)$('#verMsg').textContent='최신 버전이에요'}
+  catch(e){if(manual)$('#verMsg').textContent='확인하지 못했어요 (인터넷 연결 확인)'}}
+$('#updGo').onclick=()=>{if(working()){toast('번역이 끝난 뒤 다시 눌러 주세요',3500);return}
+  $('#updGo').disabled=true;location.reload()};
+$('#updX').onclick=()=>$('#updBar').classList.add('hide');
+$('#verChk').onclick=()=>{$('#verMsg').textContent='확인 중…';checkUpdate(true)};
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')checkUpdate()});
+addEventListener('pageshow',e=>{if(e.persisted)checkUpdate(true)});
+if('serviceWorker' in navigator&&/^https?:$/.test(location.protocol))addEventListener('load',()=>{
+  navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).then(r=>{swReg=r}).catch(e=>console.warn('SW',e));checkUpdate(true)});
+else addEventListener('load',()=>checkUpdate(true));
 instUI();
 
 /* ---------- 시작 ---------- */
