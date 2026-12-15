@@ -46,6 +46,13 @@ label{display:block;margin:12px 0 4px;color:var(--sub);font-size:14px}
 #toast.show{opacity:.95}
 .nav{position:fixed;left:0;right:0;bottom:0;display:flex;gap:6px;padding:8px;background:var(--card);border-top:1px solid var(--line)}
 .nav button{flex:1}
+/* 읽기 모드: 메뉴를 화면 위에 띄우고, 숨길 땐 화면 밖으로 밀어냄 */
+header,.nav{transition:transform .25s ease}
+.nav{padding-bottom:calc(8px + env(safe-area-inset-bottom))}
+body.readmode header{position:fixed;left:0;right:0;top:0}
+body.readmode main{padding-top:64px}
+body.readmode.immersive header{transform:translateY(-110%)}
+body.readmode.immersive .nav{transform:translateY(110%)}
 </style>
 </head>
 <body>
@@ -187,7 +194,7 @@ function applyLook(){document.body.className=S.theme;const r=document.documentEl
 
 /* ---------- 탭 ---------- */
 let tab='lib';
-function show(t){tab=t;$$('main>section').forEach(s=>s.classList.toggle('hide',s.id!==t));$$('header button').forEach(b=>b.classList.toggle('on',b.dataset.tab===t));
+function show(t){tab=t;document.body.classList.toggle('readmode',t==='read');setBars(true);$$('main>section').forEach(s=>s.classList.toggle('hide',s.id!==t));$$('header button').forEach(b=>b.classList.toggle('on',b.dataset.tab===t));
   $('#readNav').classList.toggle('hide',t!=='read');
   if(t==='lib')renderLib();if(t==='glo')renderGlo();if(t==='tr')prepTr();if(t==='read'&&!curCh&&!busy)openLast();window.scrollTo(0,0)}
 $$('header button').forEach(b=>b.onclick=()=>show(b.dataset.tab));
@@ -215,7 +222,7 @@ $('#delNovel').onclick=async()=>{if(!confirm(`"${novel.title}"과 모든 화를 
 async function openLast(){if(!novel){show('lib');return}if(!novel.last){toast('읽던 화가 없습니다');return}await openCh(novel.last.ch,novel.last.y)}
 async function openCh(id,y=0){
   const c=await get('chapters',id);if(!c)return;curCh=c;if(novel?.id!==c.novelId)await loadNovel(c.novelId);if(tab!=='read'){tab='read';show('read')}
-  renderReader();requestAnimationFrame(()=>window.scrollTo(0,y));saveProgress(0);prefetchNext(c);
+  renderReader();setBars(true);lastY=y;requestAnimationFrame(()=>window.scrollTo(0,y));if(!S.tapHint)toast('읽는 중엔 메뉴가 숨겨져요. 글을 한 번 누르면 다시 나타나요',4000);saveProgress(0);prefetchNext(c);
 }
 function renderReader(){const c=curCh;if(!c)return;
   $('#readInfo').textContent=`${novel?.title||''} · ${c.no}화`;$('#origBtn').classList.toggle('on',S.showOrig);
@@ -225,7 +232,17 @@ function renderReader(){const c=curCh;if(!c)return;
   $('#reader').innerHTML=h}
 let saveT;
 function saveProgress(delay=600){if(!curCh||!novel)return;clearTimeout(saveT);saveT=setTimeout(async()=>{novel.last={ch:curCh.id,y:Math.round(window.scrollY)};await put('novels',novel)},delay)}
-window.addEventListener('scroll',()=>{if(tab==='read')saveProgress()},{passive:true});
+/* 읽는 중: 아래로 스크롤하면 메뉴 숨김, 글을 탭하면 메뉴 보이기/숨기기, 화 끝에 닿으면 메뉴 표시 */
+function setBars(show){document.body.classList.toggle('immersive',!show)}
+let lastY=0;
+window.addEventListener('scroll',()=>{if(tab!=='read')return;saveProgress();
+  const y=window.scrollY,end=y+innerHeight>=document.documentElement.scrollHeight-80;
+  if(end)setBars(true);else if(y>lastY+6&&y>60)setBars(false);
+  lastY=y},{passive:true});
+$('#reader').addEventListener('click',e=>{
+  if(tab!=='read'||e.target.closest('button,a,input')||String(getSelection()).length)return;
+  setBars(document.body.classList.contains('immersive'));
+  if(!S.tapHint){S.tapHint=true;saveS()}});
 $('#origBtn').onclick=()=>{S.showOrig=!S.showOrig;saveS();renderReader()};
 async function step(d){if(!curCh)return;const cs=await chaptersOf(curCh.novelId);const i=cs.findIndex(c=>c.id===curCh.id);
   const link=d>0?curCh.nextUrl:curCh.prevUrl;
