@@ -40,6 +40,11 @@ label{display:block;margin:12px 0 4px;color:var(--sub);font-size:14px}
 .muted{color:var(--sub);font-size:14px}
 .hide{display:none!important}
 .list .item{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 4px;border-bottom:1px solid var(--line);cursor:pointer}
+.list .item>.t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.list .item>.m{flex:none;display:flex;gap:4px;align-items:center;white-space:nowrap;font-size:13px;color:var(--sub)}
+input[type=checkbox]{width:auto;flex:none;margin:0;padding:0;accent-color:var(--acc)}
+.pill{font-size:11px;padding:2px 7px;border-radius:10px;border:1px solid var(--line);white-space:nowrap}
+.pill.on{color:var(--acc);border-color:var(--acc)}.pill.warn{color:#c33;border-color:#e3a5a5}
 #reader{font-family:var(--ff);font-size:var(--fs);line-height:var(--lh);word-break:keep-all;overflow-wrap:anywhere}
 #reader p{margin:0 0 1em}
 #reader p.orig{color:var(--sub);font-size:.85em;margin-bottom:.3em}
@@ -225,14 +230,16 @@ $$('header button').forEach(b=>b.onclick=()=>show(b.dataset.tab));
 /* ---------- 서재 ---------- */
 let novel=null, curCh=null;
 async function loadNovel(id){novel=id?await get('novels',id):null;S.novel=novel?.id||null;saveS()}
+/* 화 제목에서 작품명·사이트 꼬리표를 덜어 짧게 (예: "夫君位极人臣后_维和粽子【完结】(4)" → "维和粽子【完结】(4)") */
+function shortTitle(t,book){t=(t||'').trim();if(book&&t.startsWith(book)){const r=t.slice(book.length).replace(/^[\s_\-|｜:：·—–]+/,'');if(r)t=r}return t}
 async function renderLib(){
   const ns=(await getAll('novels')).sort((a,b)=>(b.updated||0)-(a.updated||0));
-  $('#novelList').innerHTML=ns.length?ns.map(n=>`<div class="item" data-id="${n.id}"><span>${n.id===novel?.id?'▶ ':''}${esc(n.title)}</span><span class="muted">용어 ${n.glossary.length}</span></div>`).join(''):'<p class="muted">작품을 먼저 추가하세요.</p>';
+  $('#novelList').innerHTML=ns.length?ns.map(n=>`<div class="item" data-id="${n.id}"><span class="t">${n.id===novel?.id?'▶ ':''}${esc(n.title)}</span><span class="m">용어 ${n.glossary.length}</span></div>`).join(''):'<p class="muted">작품을 먼저 추가하세요.</p>';
   $$('#novelList .item').forEach(e=>e.onclick=async()=>{if(bulk&&bulk.nv!==e.dataset.id){toast('다시 번역이 끝난 뒤 작품을 바꿔 주세요');return}if(!bulk)$('#bulkStat').textContent='';await loadNovel(e.dataset.id);renderLib()});
   $('#chapterBox').classList.toggle('hide',!novel);if(!novel)return;
   $('#curNovelName').textContent=novel.title;
   const cs=await chaptersOf(novel.id);
-  $('#chapterList').innerHTML=cs.length?cs.map(c=>`<div class="item" data-id="${c.id}"><span>${c.no}화 ${esc(c.title||'')}${c.paras?'':' <span class="tag">예전 방식</span>'}${c.paras?.some((t,i)=>!t&&!isTrivial(c.src.split('\n')[i]||''))?' <span class="tag" style="color:#c33">누락 있음</span>':''}</span><span class="muted">${novel.last?.ch===c.id?'읽는 중':''}</span></div>`).join(''):'<p class="muted">아직 번역한 화가 없습니다. [번역] 탭에서 시작하세요.</p>';
+  $('#chapterList').innerHTML=cs.length?cs.map(c=>{const tt=shortTitle(c.title,novel.title);return`<div class="item" data-id="${c.id}"><span class="t"><b>${c.no}화</b>${tt?' '+esc(tt):''}</span><span class="m">${c.paras?'':'<span class="pill">예전 방식</span>'}${c.paras?.some((t,i)=>!t&&!isTrivial(c.src.split('\n')[i]||''))?'<span class="pill warn">누락</span>':''}${novel.last?.ch===c.id?'<span class="pill on">읽는 중</span>':''}</span></div>`}).join(''):'<p class="muted">아직 번역한 화가 없습니다. [번역] 탭에서 시작하세요.</p>';
   const old=cs.filter(c=>!c.paras);
   $('#bulkBox').classList.toggle('hide',!old.length&&!bulk&&!$('#bulkStat').textContent);if(!bulk)$('#bulkGo').classList.toggle('hide',!old.length);
   if(!bulk){$('#bulkInfo').textContent=`예전 방식으로 번역된 화 ${old.length}개를 새 방식(문단 번호 맞춤·누락 보충)으로 다시 번역합니다. 한 화씩 차례로 진행되며, 화마다 번역 비용이 들어요.`;
