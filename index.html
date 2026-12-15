@@ -1,0 +1,343 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- 검색엔진 차단: 색인·링크추적·캐시·미리보기 모두 금지 -->
+<meta name="robots" content="noindex, nofollow, noarchive, nosnippet, noimageindex">
+<meta name="googlebot" content="noindex, nofollow, noarchive, nosnippet">
+<meta name="bingbot" content="noindex, nofollow, noarchive">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#1e1f24">
+<title>개인 번역기</title>
+<style>
+:root{--bg:#f7f5ef;--fg:#222;--sub:#777;--card:#fff;--line:#ddd;--acc:#3a6ff7;--fs:18px;--lh:1.85;--ff:'Noto Serif KR',serif}
+body.dark{--bg:#1e1f24;--fg:#ddd;--sub:#999;--card:#2a2b31;--line:#3a3b42;--acc:#7aa2ff}
+body.sepia{--bg:#f4ecd8;--fg:#4b3b2a;--sub:#8b7a63;--card:#fbf4e4;--line:#dccfb2;--acc:#a0632b}
+body.green{--bg:#e3eedf;--fg:#26331f;--sub:#6a7a60;--card:#eef5ea;--line:#c6d6bf;--acc:#3b7a3b}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--fg);font-family:system-ui,-apple-system,'Apple SD Gothic Neo','Malgun Gothic',sans-serif}
+header{position:sticky;top:0;z-index:5;background:var(--card);border-bottom:1px solid var(--line);display:flex;gap:4px;padding:6px;overflow-x:auto}
+header button{flex:1;min-width:64px}
+main{max-width:820px;margin:0 auto;padding:12px 14px 90px}
+button,select,input,textarea{font:inherit;color:inherit}
+button{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:8px 12px;cursor:pointer}
+button.pri{background:var(--acc);color:#fff;border-color:var(--acc)}
+button.on{border-color:var(--acc);color:var(--acc);font-weight:600}
+button:disabled{opacity:.5}
+input,select,textarea{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:8px;width:100%}
+textarea{min-height:200px;resize:vertical}
+label{display:block;margin:12px 0 4px;color:var(--sub);font-size:14px}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.row>*{flex:1}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px;margin:10px 0}
+.muted{color:var(--sub);font-size:14px}
+.hide{display:none!important}
+.list .item{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 4px;border-bottom:1px solid var(--line);cursor:pointer}
+#reader{font-family:var(--ff);font-size:var(--fs);line-height:var(--lh);word-break:keep-all;overflow-wrap:anywhere}
+#reader p{margin:0 0 1em}
+#reader p.orig{color:var(--sub);font-size:.85em;margin-bottom:.3em}
+#reader h2{font-size:1.1em}
+#out{white-space:pre-wrap;font-family:var(--ff);line-height:1.8;min-height:60px}
+.gl{display:grid;grid-template-columns:1fr 1fr auto auto;gap:6px;align-items:center;margin:4px 0}
+.gl input{padding:6px}
+.tag{font-size:11px;color:var(--acc)}
+#toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#333;color:#fff;padding:10px 16px;border-radius:20px;opacity:0;transition:.3s;pointer-events:none;z-index:9;max-width:90%}
+#toast.show{opacity:.95}
+.nav{position:fixed;left:0;right:0;bottom:0;display:flex;gap:6px;padding:8px;background:var(--card);border-top:1px solid var(--line)}
+.nav button{flex:1}
+</style>
+</head>
+<body>
+<header>
+  <button data-tab="lib">서재</button>
+  <button data-tab="tr">번역</button>
+  <button data-tab="read">읽기</button>
+  <button data-tab="glo">용어집</button>
+  <button data-tab="set">설정</button>
+</header>
+<main>
+
+<!-- 서재 -->
+<section id="lib">
+  <div class="row"><input id="newNovel" placeholder="새 작품 제목"><button class="pri" id="addNovel" style="flex:0">추가</button></div>
+  <div id="novelList" class="list"></div>
+  <div id="chapterBox" class="card hide">
+    <div class="row"><b id="curNovelName"></b><button id="contBtn" class="pri" style="flex:0">이어 읽기</button></div>
+    <div id="chapterList" class="list"></div>
+    <div class="row" style="margin-top:10px"><button id="renameNovel">작품 이름 변경</button><button id="delNovel">작품 삭제</button></div>
+  </div>
+</section>
+
+<!-- 번역 -->
+<section id="tr" class="hide">
+  <div class="muted">작품: <b id="trNovel">-</b></div>
+  <div class="row">
+    <div><label>화 번호</label><input id="chNo" type="number" min="0" step="1"></div>
+    <div><label>원문 언어</label><select id="srcLang"><option value="중국어">중국어</option><option value="일본어">일본어</option><option value="영어">영어</option><option value="자동 감지">자동</option></select></div>
+  </div>
+  <label>제목 (선택)</label><input id="chTitle">
+  <div id="urlRow" class="hide"><label>본문 주소 (Cloudflare 연결됨)</label><div class="row"><input id="srcUrl" placeholder="https://..."><button id="fetchBtn" style="flex:0">가져오기</button></div></div>
+  <label>원문 붙여넣기</label><textarea id="src" placeholder="여기에 원문을 붙여넣으세요"></textarea>
+  <div class="row" style="margin-top:10px"><button class="pri" id="goBtn">번역</button><button id="stopBtn" disabled>중지</button></div>
+  <div class="muted" id="prog"></div>
+  <div class="card"><div id="out"></div></div>
+</section>
+
+<!-- 읽기 -->
+<section id="read" class="hide">
+  <div class="row"><span class="muted" id="readInfo"></span><button id="origBtn" style="flex:0">원문 같이 보기</button><button id="retrBtn" style="flex:0">다시 번역</button></div>
+  <article id="reader"></article>
+  <div class="nav hide" id="readNav"><button id="prevBtn">◀ 이전 화</button><button id="listBtn">목록</button><button id="nextBtn">다음 화 ▶</button></div>
+</section>
+
+<!-- 용어집 -->
+<section id="glo" class="hide">
+  <div class="muted">작품: <b id="gloNovel">-</b> · 번역어를 고치면 이전 화 본문과 조사(은/는, 이/가 …)까지 함께 바뀝니다.</div>
+  <input id="gloSearch" placeholder="검색" style="margin:8px 0">
+  <div class="gl muted"><span>원문</span><span>번역어</span><span></span><span></span></div>
+  <div id="gloList"></div>
+  <div class="gl"><input id="gSrc" placeholder="원문"><input id="gKo" placeholder="번역어"><button id="gAdd">추가</button><span></span></div>
+</section>
+
+<!-- 설정 -->
+<section id="set" class="hide">
+  <div class="card">
+    <b>딥시크 API</b>
+    <label>API 키 (이 브라우저에만 저장됨)</label><input id="apiKey" type="password" autocomplete="off" placeholder="sk-...">
+    <label>모델</label><select id="model"><option value="deepseek-chat">deepseek-chat (빠름·저렴)</option><option value="deepseek-reasoner">deepseek-reasoner (느림)</option></select>
+    <label>API 주소</label><input id="apiBase" placeholder="https://api.deepseek.com">
+    <div class="row" style="margin-top:8px"><button id="testBtn">연결 테스트</button></div>
+  </div>
+  <div class="card">
+    <b>읽기 화면</b>
+    <label>배경</label>
+    <div class="row" id="themes"><button data-th="">밝게</button><button data-th="sepia">종이</button><button data-th="green">초록</button><button data-th="dark">어둡게</button></div>
+    <label>글꼴</label><select id="ff"><option value="'Noto Serif KR','Nanum Myeongjo',serif">명조</option><option value="system-ui,'Apple SD Gothic Neo','Malgun Gothic',sans-serif">고딕</option></select>
+    <label>글자 크기 <span id="fsV"></span></label><input id="fs" type="range" min="13" max="30">
+    <label>줄 간격 <span id="lhV"></span></label><input id="lh" type="range" min="1.3" max="2.6" step="0.05">
+  </div>
+  <div class="card">
+    <b>본문 가져오기 (선택: Cloudflare Worker)</b>
+    <label>Worker 주소</label><input id="workerUrl" placeholder="https://xxx.workers.dev">
+    <label>Worker 비밀값</label><input id="workerToken" type="password" autocomplete="off">
+  </div>
+  <div class="card">
+    <b>백업</b>
+    <div class="muted">작품·화·용어집·설정을 파일로 저장합니다. API 키는 포함되지 않습니다.</div>
+    <div class="row" style="margin-top:8px"><button id="expBtn">백업 파일 저장</button><button id="impBtn">백업 불러오기</button></div>
+    <input type="file" id="impFile" accept=".json,application/json" class="hide">
+    <div class="muted" id="lastBk" style="margin-top:6px"></div>
+  </div>
+</section>
+</main>
+<div id="toast"></div>
+
+<script>
+'use strict';
+const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
+const toast=(m,t=2500)=>{const e=$('#toast');e.textContent=m;e.classList.add('show');clearTimeout(e._t);e._t=setTimeout(()=>e.classList.remove('show'),t)};
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+
+/* ---------- 저장소 (IndexedDB) ---------- */
+let db;
+function openDB(){return new Promise((res,rej)=>{const r=indexedDB.open('novel-tr',1);
+  r.onupgradeneeded=()=>{const d=r.result;d.createObjectStore('novels',{keyPath:'id'});const c=d.createObjectStore('chapters',{keyPath:'id'});c.createIndex('novel','novelId')};
+  r.onsuccess=()=>{db=r.result;res()};r.onerror=()=>rej(r.error)})}
+const tx=(st,m='readonly')=>db.transaction(st,m).objectStore(st);
+const req=r=>new Promise((res,rej)=>{r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)});
+const getAll=st=>req(tx(st).getAll());
+const get=(st,k)=>req(tx(st).get(k));
+const put=(st,v)=>req(tx(st,'readwrite').put(v));
+const del=(st,k)=>req(tx(st,'readwrite').delete(k));
+const chaptersOf=async id=>(await req(tx('chapters').index('novel').getAll(id))).sort((a,b)=>a.no-b.no);
+
+/* ---------- 설정 (localStorage) ---------- */
+const S=Object.assign({apiKey:'',model:'deepseek-chat',apiBase:'https://api.deepseek.com',theme:'',ff:"'Noto Serif KR','Nanum Myeongjo',serif",fs:18,lh:1.85,workerUrl:'',workerToken:'',novel:null,showOrig:false,srcLang:'중국어',lastBackup:0},JSON.parse(localStorage.getItem('tr-settings')||'{}'));
+const saveS=()=>localStorage.setItem('tr-settings',JSON.stringify(S));
+function applyLook(){document.body.className=S.theme;const r=document.documentElement.style;r.setProperty('--fs',S.fs+'px');r.setProperty('--lh',S.lh);r.setProperty('--ff',S.ff);
+  $('#fsV').textContent=S.fs+'px';$('#lhV').textContent=S.lh;$$('#themes button').forEach(b=>b.classList.toggle('on',b.dataset.th===S.theme));$('#urlRow').classList.toggle('hide',!S.workerUrl)}
+
+/* ---------- 탭 ---------- */
+let tab='lib';
+function show(t){tab=t;$$('main>section').forEach(s=>s.classList.toggle('hide',s.id!==t));$$('header button').forEach(b=>b.classList.toggle('on',b.dataset.tab===t));
+  $('#readNav').classList.toggle('hide',t!=='read');
+  if(t==='lib')renderLib();if(t==='glo')renderGlo();if(t==='tr')prepTr();if(t==='read'&&!curCh)openLast();window.scrollTo(0,0)}
+$$('header button').forEach(b=>b.onclick=()=>show(b.dataset.tab));
+
+/* ---------- 서재 ---------- */
+let novel=null, curCh=null;
+async function loadNovel(id){novel=id?await get('novels',id):null;S.novel=novel?.id||null;saveS()}
+async function renderLib(){
+  const ns=(await getAll('novels')).sort((a,b)=>(b.updated||0)-(a.updated||0));
+  $('#novelList').innerHTML=ns.length?ns.map(n=>`<div class="item" data-id="${n.id}"><span>${n.id===novel?.id?'▶ ':''}${esc(n.title)}</span><span class="muted">용어 ${n.glossary.length}</span></div>`).join(''):'<p class="muted">작품을 먼저 추가하세요.</p>';
+  $$('#novelList .item').forEach(e=>e.onclick=async()=>{await loadNovel(e.dataset.id);renderLib()});
+  $('#chapterBox').classList.toggle('hide',!novel);if(!novel)return;
+  $('#curNovelName').textContent=novel.title;
+  const cs=await chaptersOf(novel.id);
+  $('#chapterList').innerHTML=cs.length?cs.map(c=>`<div class="item" data-id="${c.id}"><span>${c.no}화 ${esc(c.title||'')}</span><span class="muted">${novel.last?.ch===c.id?'읽는 중':''}</span></div>`).join(''):'<p class="muted">아직 번역한 화가 없습니다. [번역] 탭에서 시작하세요.</p>';
+  $$('#chapterList .item').forEach(e=>e.onclick=()=>openCh(e.dataset.id));
+  $('#contBtn').disabled=!novel.last;
+}
+$('#addNovel').onclick=async()=>{const t=$('#newNovel').value.trim();if(!t)return;const n={id:uid(),title:t,glossary:[],updated:Date.now()};await put('novels',n);$('#newNovel').value='';await loadNovel(n.id);renderLib()};
+$('#contBtn').onclick=()=>openLast();
+$('#renameNovel').onclick=async()=>{const t=prompt('새 이름',novel.title);if(!t)return;novel.title=t;await put('novels',novel);renderLib()};
+$('#delNovel').onclick=async()=>{if(!confirm(`"${novel.title}"과 모든 화를 삭제할까요? (백업을 먼저 권장)`))return;for(const c of await chaptersOf(novel.id))await del('chapters',c.id);await del('novels',novel.id);await loadNovel(null);renderLib()};
+
+/* ---------- 읽기 ---------- */
+async function openLast(){if(!novel){show('lib');return}if(!novel.last){toast('읽던 화가 없습니다');return}await openCh(novel.last.ch,novel.last.y)}
+async function openCh(id,y=0){
+  const c=await get('chapters',id);if(!c)return;curCh=c;if(tab!=='read'){tab='read';show('read')}
+  renderReader();requestAnimationFrame(()=>window.scrollTo(0,y));saveProgress(0);
+}
+function renderReader(){const c=curCh;if(!c)return;
+  $('#readInfo').textContent=`${novel?.title||''} · ${c.no}화`;$('#origBtn').classList.toggle('on',S.showOrig);
+  const ko=c.ko.split(/\n+/).filter(s=>s.trim()), src=c.src.split(/\n+/).filter(s=>s.trim());
+  let h=`<h2>${c.no}화 ${esc(c.title||'')}</h2>`;
+  ko.forEach((p,i)=>{if(S.showOrig&&src[i])h+=`<p class="orig">${esc(src[i])}</p>`;h+=`<p>${esc(p)}</p>`});
+  $('#reader').innerHTML=h}
+let saveT;
+function saveProgress(delay=600){if(!curCh||!novel)return;clearTimeout(saveT);saveT=setTimeout(async()=>{novel.last={ch:curCh.id,y:Math.round(window.scrollY)};await put('novels',novel)},delay)}
+window.addEventListener('scroll',()=>{if(tab==='read')saveProgress()},{passive:true});
+$('#origBtn').onclick=()=>{S.showOrig=!S.showOrig;saveS();renderReader()};
+async function step(d){const cs=await chaptersOf(curCh.novelId);const i=cs.findIndex(c=>c.id===curCh.id)+d;if(cs[i])openCh(cs[i].id);else toast(d>0?'마지막 화입니다':'첫 화입니다')}
+$('#prevBtn').onclick=()=>step(-1);$('#nextBtn').onclick=()=>step(1);$('#listBtn').onclick=()=>show('lib');
+$('#retrBtn').onclick=()=>{if(!curCh)return;show('tr');$('#chNo').value=curCh.no;$('#chTitle').value=curCh.title||'';$('#src').value=curCh.src;retrId=curCh.id};
+
+/* ---------- 딥시크 호출 ---------- */
+const MARK='<<<TERMS>>>';
+function sysPrompt(lang,terms){
+  return `너는 ${lang} 웹소설을 한국어로 옮기는 전문 번역가다.
+규칙:
+- 자연스러운 한국어 웹소설 문체로 번역한다. 직역투를 피하고, 대사는 인물의 말투를 살린다.
+- 원문의 문단 구분을 그대로 유지한다(문단 하나당 한 줄, 문단 사이 빈 줄).
+- 아래 용어집의 번역어를 반드시 그대로 사용한다.
+- 설명, 주석, 원문을 덧붙이지 말고 번역문만 출력한다.
+- 번역이 모두 끝나면 새 줄에 정확히 ${MARK} 를 쓰고, 용어집에 없는 새 고유명사(인물·지명·조직·무공/스킬·아이템·칭호)를 JSON 배열로 출력한다. 형식: [{"src":"원문 표기","ko":"번역어","note":"인물/지명/…"}]. 없으면 [].
+${terms.length?'\n용어집:\n'+terms.map(t=>`${t.src} → ${t.ko}`).join('\n'):''}`}
+let abortC=null;
+async function callDS(messages,onDelta){
+  if(!S.apiKey)throw new Error('설정 탭에서 API 키를 먼저 입력하세요');
+  abortC=new AbortController();
+  const r=await fetch(S.apiBase.replace(/\/$/,'')+'/chat/completions',{method:'POST',signal:abortC.signal,
+    headers:{'Content-Type':'application/json',Authorization:'Bearer '+S.apiKey},
+    body:JSON.stringify({model:S.model,messages,stream:true,temperature:1.3,max_tokens:8192})});
+  if(!r.ok){const t=await r.text();throw new Error(`API 오류 ${r.status}: ${t.slice(0,200)}`)}
+  const rd=r.body.getReader(),dec=new TextDecoder();let buf='',all='';
+  for(;;){const{done,value}=await rd.read();if(done)break;buf+=dec.decode(value,{stream:true});
+    const lines=buf.split('\n');buf=lines.pop();
+    for(const l of lines){const s=l.trim();if(!s.startsWith('data:'))continue;const d=s.slice(5).trim();if(d==='[DONE]')continue;
+      try{const x=JSON.parse(d).choices?.[0]?.delta?.content;if(x){all+=x;onDelta(all)}}catch{}}}
+  return all}
+
+/* 긴 본문은 문단 단위로 나눠 순서대로 번역 */
+function chunk(text,max=2500){const ps=text.split(/\n/);const out=[];let cur='';
+  for(const p of ps){if(cur&&(cur.length+p.length)>max){out.push(cur);cur=''}cur+=(cur?'\n':'')+p}if(cur.trim())out.push(cur);return out}
+
+/* ---------- 번역 탭 ---------- */
+let retrId=null;
+async function prepTr(){$('#trNovel').textContent=novel?.title||'(서재에서 작품을 선택하세요)';$('#srcLang').value=S.srcLang;
+  if(novel&&!$('#chNo').value){const cs=await chaptersOf(novel.id);$('#chNo').value=cs.length?cs[cs.length-1].no+1:1}}
+$('#srcLang').onchange=e=>{S.srcLang=e.target.value;saveS()};
+$('#stopBtn').onclick=()=>abortC?.abort();
+$('#goBtn').onclick=async()=>{
+  if(!novel){toast('서재에서 작품을 먼저 고르세요');return}
+  const src=$('#src').value.replace(/\r/g,'').trim();if(!src){toast('원문을 붙여넣으세요');return}
+  const no=Number($('#chNo').value)||1;
+  $('#goBtn').disabled=true;$('#stopBtn').disabled=false;$('#out').textContent='';
+  const parts=chunk(src);let done='',added=0;
+  try{
+    for(let i=0;i<parts.length;i++){
+      $('#prog').textContent=`번역 중… ${i+1}/${parts.length}`;
+      const terms=novel.glossary.filter(g=>src.includes(g.src));
+      const msgs=[{role:'system',content:sysPrompt(S.srcLang,terms)}];
+      if(done)msgs.push({role:'user',content:'(앞부분 번역 — 문맥 참고용, 다시 번역하지 말 것)\n'+done.slice(-800)});
+      msgs.push({role:'user',content:parts[i]});
+      const raw=await callDS(msgs,t=>{$('#out').textContent=done+(done?'\n\n':'')+t.split(MARK)[0]});
+      const [body,tail]=raw.split(MARK);
+      done+=(done?'\n\n':'')+body.trim();
+      added+=addTerms(tail);
+    }
+    const ex=retrId?await get('chapters',retrId):(await chaptersOf(novel.id)).find(c=>c.no===no);
+    const ch={id:ex?.id||uid(),novelId:novel.id,no,title:$('#chTitle').value.trim(),src,ko:done,updated:Date.now()};
+    await put('chapters',ch);novel.updated=Date.now();await put('novels',novel);
+    $('#prog').textContent=`완료 · 저장됨${added?` · 새 용어 ${added}개 등록`:''}`;
+    $('#src').value='';$('#chTitle').value='';$('#chNo').value=no+1;retrId=null;
+    toast('저장했습니다. [읽기]에서 볼 수 있어요');curCh=ch;
+  }catch(e){$('#prog').textContent=e.name==='AbortError'?'중지됨':'오류: '+e.message+(e.message.includes('Failed to fetch')?' (네트워크/CORS 차단일 수 있음 → README의 Cloudflare 중계 참고)':'')}
+  finally{$('#goBtn').disabled=false;$('#stopBtn').disabled=true;abortC=null}
+};
+function addTerms(tail){if(!tail)return 0;const m=tail.match(/\[[\s\S]*\]/);if(!m)return 0;let arr;try{arr=JSON.parse(m[0])}catch{return 0}
+  let n=0;for(const t of arr){if(!t?.src||!t?.ko)continue;if(novel.glossary.some(g=>g.src===t.src))continue;novel.glossary.push({src:String(t.src).trim(),ko:String(t.ko).trim(),note:t.note||'',auto:true});n++}return n}
+
+/* 본문 가져오기 (Cloudflare Worker 경유) */
+$('#fetchBtn').onclick=async()=>{const u=$('#srcUrl').value.trim();if(!u)return;
+  try{$('#fetchBtn').disabled=true;const r=await fetch(S.workerUrl.replace(/\/$/,'')+'/?url='+encodeURIComponent(u),{headers:{'X-Token':S.workerToken}});
+    if(!r.ok)throw new Error(r.status+' '+(await r.text()).slice(0,100));const html=await r.text();
+    const doc=new DOMParser().parseFromString(html,'text/html');doc.querySelectorAll('script,style,nav,header,footer,aside').forEach(e=>e.remove());
+    let best=null,score=0;doc.querySelectorAll('div,article,section,td').forEach(e=>{const s=[...e.children].filter(c=>/^(P|BR)$/.test(c.tagName)).length*50+(e.textContent.length/(e.querySelectorAll('a').length+1));if(s>score){score=s;best=e}});
+    best?.querySelectorAll('br').forEach(b=>b.replaceWith('\n'));best?.querySelectorAll('p').forEach(p=>p.append('\n'));
+    $('#src').value=(best?.textContent||'').split('\n').map(s=>s.trim()).filter(Boolean).join('\n');
+    $('#chTitle').value=$('#chTitle').value||(doc.querySelector('h1')?.textContent.trim()||'');toast('가져왔습니다. 내용을 확인하고 번역하세요');
+  }catch(e){toast('가져오기 실패: '+e.message,4000)}finally{$('#fetchBtn').disabled=false}};
+
+/* ---------- 용어집 + 이전 화 일괄 수정 ---------- */
+const H='가-힣';
+function jong(w){const c=w.charCodeAt(w.length-1);return c>=0xAC00&&c<=0xD7A3?(c-0xAC00)%28:-1} // 0=받침없음, 8=ㄹ, -1=한글아님
+const PAIRS=[['이라고','라고'],['이라는','라는'],['이랑','랑'],['이나','나'],['이란','란'],['이며','며'],['이여','여'],['이야','야'],['은','는'],['이','가'],['을','를'],['과','와'],['아','야']];
+function fixParticle(word,p){const j=jong(word);if(j<0)return p;
+  if(p==='으로'||p==='로')return(j===0||j===8)?'로':'으로';
+  for(const[a,b]of PAIRS)if(p===a||p===b)return j?a:b;return p}
+const reEsc=s=>s.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+const PRE=`(?<![${H}])`, PART='(이라고|라고|이라는|라는|이랑|랑|이나|나|이란|란|이며|며|이여|여|이야|야|으로|로|은|는|이|가|을|를|과|와|아)';
+function replaceTerm(text,from,to){let n=0;
+  text=text.replace(new RegExp(PRE+reEsc(from)+PART+`(?![${H}])`,'g'),(m,p)=>{n++;return to+fixParticle(to,p)});
+  text=text.replace(new RegExp(PRE+reEsc(from),'g'),()=>{n++;return to});return[text,n]}
+async function renderGlo(){$('#gloNovel').textContent=novel?.title||'(작품 선택 필요)';if(!novel){$('#gloList').innerHTML='';return}
+  const q=$('#gloSearch').value.trim();
+  $('#gloList').innerHTML=novel.glossary.map((g,i)=>({g,i})).filter(({g})=>!q||g.src.includes(q)||g.ko.includes(q)).reverse().map(({g,i})=>
+    `<div class="gl" data-i="${i}"><span>${esc(g.src)} ${g.auto?'<span class="tag">자동</span>':''}${g.note?`<br><span class="muted">${esc(g.note)}</span>`:''}</span><input value="${esc(g.ko)}"><button class="sv">수정</button><button class="dl">삭제</button></div>`).join('')||'<p class="muted">용어가 없습니다. 번역하면 자동으로 등록돼요.</p>';
+  $$('#gloList .gl').forEach(row=>{const i=+row.dataset.i;
+    row.querySelector('.sv').onclick=()=>renameTerm(i,row.querySelector('input').value.trim());
+    row.querySelector('.dl').onclick=async()=>{novel.glossary.splice(i,1);await put('novels',novel);renderGlo()}})}
+$('#gloSearch').oninput=renderGlo;
+$('#gAdd').onclick=async()=>{const s=$('#gSrc').value.trim(),k=$('#gKo').value.trim();if(!novel||!s||!k)return;
+  const ex=novel.glossary.find(g=>g.src===s);if(ex){toast('이미 있는 용어입니다. 목록에서 수정하세요');return}
+  novel.glossary.push({src:s,ko:k,note:''});await put('novels',novel);$('#gSrc').value=$('#gKo').value='';renderGlo()};
+async function renameTerm(i,to){const g=novel.glossary[i],from=g.ko;if(!to||to===from)return;
+  const cs=await chaptersOf(novel.id);let total=0,hit=0;const upd=[];
+  for(const c of cs){const[t,n]=replaceTerm(c.ko,from,to);if(n){total+=n;hit++;upd.push({...c,ko:t})}}
+  if(!confirm(`"${from}" → "${to}"\n이전 화 ${hit}개에서 ${total}곳을 바꿉니다 (조사 자동 보정).\n계속할까요?`))return;
+  for(const c of upd)await put('chapters',c);
+  g.ko=to;g.auto=false;await put('novels',novel);
+  if(curCh){curCh=await get('chapters',curCh.id)}toast(`${total}곳 수정 완료`);renderGlo()}
+
+/* ---------- 설정 ---------- */
+function bindSet(){
+  for(const k of['apiKey','model','apiBase','workerUrl','workerToken','ff']){const e=$('#'+k);e.value=S[k];e.onchange=()=>{S[k]=e.value.trim();saveS();applyLook()}}
+  for(const k of['fs','lh']){const e=$('#'+k);e.value=S[k];e.oninput=()=>{S[k]=+e.value;saveS();applyLook()}}
+  $$('#themes button').forEach(b=>b.onclick=()=>{S.theme=b.dataset.th;saveS();applyLook()});
+  $('#lastBk').textContent=S.lastBackup?'마지막 백업: '+new Date(S.lastBackup).toLocaleString():'아직 백업한 적이 없습니다.';
+}
+$('#testBtn').onclick=async()=>{try{$('#testBtn').disabled=true;await callDS([{role:'user',content:'"你好"를 한국어로 한 단어로.'}],t=>toast('응답: '+t));}catch(e){toast(e.message,5000)}finally{$('#testBtn').disabled=false}};
+
+/* ---------- 백업 ---------- */
+$('#expBtn').onclick=async()=>{const{apiKey,workerToken,...set}=S;
+  const data={app:'novel-tr',ver:1,at:new Date().toISOString(),settings:set,novels:await getAll('novels'),chapters:await getAll('chapters')};
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));
+  a.download=`번역기백업_${new Date().toISOString().slice(0,10)}.json`;a.click();S.lastBackup=Date.now();saveS();bindSet()};
+$('#impBtn').onclick=()=>$('#impFile').click();
+$('#impFile').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const d=JSON.parse(await f.text());if(d.app!=='novel-tr')throw new Error('형식이 다릅니다');
+  if(!confirm(`작품 ${d.novels.length}개, 화 ${d.chapters.length}개를 불러옵니다. 같은 항목은 덮어씁니다.`))return;
+  for(const n of d.novels)await put('novels',n);for(const c of d.chapters)await put('chapters',c);
+  Object.assign(S,d.settings,{apiKey:S.apiKey,workerToken:S.workerToken});saveS();applyLook();bindSet();await loadNovel(S.novel);toast('복원 완료')}catch(err){toast('불러오기 실패: '+err.message,4000)}e.target.value=''};
+
+/* ---------- 시작 ---------- */
+(async()=>{await openDB();navigator.storage?.persist?.();await loadNovel(S.novel);applyLook();bindSet();
+  if(!S.apiKey)toast('설정 탭에서 딥시크 API 키를 입력하세요',4000);
+  if(S.lastBackup&&Date.now()-S.lastBackup>7*864e5)setTimeout(()=>toast('백업한 지 일주일이 넘었어요 (설정 → 백업)',4000),4500);
+  show('lib')})();
+</script>
+</body>
+</html>
