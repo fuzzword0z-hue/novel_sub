@@ -64,6 +64,7 @@ input[type=checkbox]{width:auto;flex:none;margin:0;padding:0;accent-color:var(--
 .gl{display:grid;grid-template-columns:1fr 1fr auto auto;gap:6px;align-items:center;margin:4px 0}
 .gl input{padding:6px}
 .tag{font-size:11px;color:var(--acc)}
+.pager{display:flex;flex-wrap:nowrap;gap:6px;align-items:center;margin:8px 0 12px}.pager.hide{display:none}.pager button{flex:0 0 72px;padding:8px 0}.pager select{flex:1 1 auto;min-width:0;text-align:center;padding:8px 2px;font-size:14px}
 .gcat{margin:6px 0;padding:0 12px}.gcat>summary{padding:10px 0;font-weight:600;cursor:pointer}.gcat>summary .muted{font-weight:400}
 #toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#333;color:#fff;padding:10px 16px;border-radius:20px;opacity:0;transition:.3s;pointer-events:none;z-index:9;max-width:90%}
 #toast.show{opacity:.95}
@@ -105,7 +106,10 @@ body.readmode.immersive .nav{transform:translateY(110%)}
       <div class="row" style="margin-top:8px"><select id="aheadN" style="flex:0;min-width:90px"><option value="3">3화</option><option value="5" selected>5화</option><option value="10">10화</option><option value="20">20화</option></select><button id="aheadGo" class="pri">미리 번역 시작</button><button id="aheadStop" class="hide">중지</button></div>
       <div id="aheadStat" style="margin-top:8px;white-space:pre-wrap"></div>
     </div>
-    <div id="chapterList" class="list"></div>
+    <details id="listBox" class="card" style="margin:10px 0;padding-top:0;padding-bottom:0"><summary id="listSum" style="padding:12px 0;cursor:pointer"></summary>
+      <div id="chapterList" class="list"></div>
+      <div id="listPager" class="pager hide"><button data-p="prev">‹ 이전</button><select id="listPgSel"></select><button data-p="next">다음 ›</button></div>
+    </details>
     <div id="bulkBox" class="card hide" style="margin-top:12px">
       <b>저장된 화 한꺼번에 다시 번역</b>
       <div class="row" style="margin-top:8px;align-items:center;gap:6px"><input id="bulkFrom" type="number" inputmode="numeric" min="1" style="flex:0 0 76px;width:76px"><span style="white-space:nowrap">화부터</span><input id="bulkTo" type="number" inputmode="numeric" min="1" style="flex:0 0 76px;width:76px"><span style="white-space:nowrap">화까지</span></div>
@@ -300,11 +304,12 @@ async function renderLib(){
   $('#viewBox').classList.toggle('hide',!hasHeads(chaps));
   $$('#viewSeg button').forEach(b=>{b.classList.toggle('on',(b.dataset.v==='chap')===cv);b.onclick=async()=>{novel.view=b.dataset.v;await put('novels',novel);renderLib()}});
   $('#viewInfo').textContent=cv?`본문 속 장 제목으로 ${chaps.length}개 장으로 묶었어요 (사이트 페이지 ${cs.length}개). 오른쪽 숫자는 사이트 페이지(화) 번호예요.`:`사이트가 올린 페이지(화)대로 보여 줘요.`;
-  const lastV=novel.last?.ch;
-  if(cv){$('#chapterList').innerHTML=chaps.map(ch=>{const miss=ch.items.some(t=>t.c.paras&&!t.ko&&!isTrivial(t.src)),han=ch.items.some(t=>t.ko&&leftover(t.ko));
-      const reading=lastV==='v:'+ch.key||ch.pages.some(p=>p.id===lastV)&&!chaps.some(o=>'v:'+o.key===lastV);
-      return`<div class="item" data-id="v:${ch.key}"><span class="t"><b>${esc(chapLabel(ch))}</b></span><span class="m">${miss?'<span class="pill warn">누락</span>':''}${han?'<span class="pill warn">한자</span>':''}${reading?'<span class="pill on">읽는 중</span>':''}<span class="pill">${pageRange(ch)}</span></span></div>`}).join('')}
-  else $('#chapterList').innerHTML=cs.length?cs.map(c=>{const tt=shortTitle(c.title,novel.title);return`<div class="item" data-id="${c.id}"><span class="t"><b>${c.no}화</b>${tt?' '+esc(tt):''}</span><span class="m">${c.paras?'':'<span class="pill">예전 방식</span>'}${c.paras?.some((t,i)=>!t&&!isTrivial(c.src.split('\n')[i]||''))?'<span class="pill warn">누락</span>':''}${hanParas(c).length?'<span class="pill warn">한자</span>':''}${novel.last?.ch===c.id?'<span class="pill on">읽는 중</span>':''}</span></div>`}).join(''):'<p class="muted">아직 번역한 화가 없습니다. [번역] 탭에서 시작하세요.</p>';
+  const lastV=novel.last?.ch;let rows,readAt=-1,readName='';
+  if(cv){rows=chaps.map((ch,k)=>{const miss=ch.items.some(t=>t.c.paras&&!t.ko&&!isTrivial(t.src)),han=ch.items.some(t=>t.ko&&leftover(t.ko));
+      const reading=lastV==='v:'+ch.key||ch.pages.some(p=>p.id===lastV)&&!chaps.some(o=>'v:'+o.key===lastV);if(reading&&readAt<0){readAt=k;readName=chapLabel(ch)}
+      return`<div class="item" data-id="v:${ch.key}"><span class="t"><b>${esc(chapLabel(ch))}</b></span><span class="m">${miss?'<span class="pill warn">누락</span>':''}${han?'<span class="pill warn">한자</span>':''}${reading?'<span class="pill on">읽는 중</span>':''}<span class="pill">${pageRange(ch)}</span></span></div>`})}
+  else rows=cs.map((c,k)=>{const tt=shortTitle(c.title,novel.title);if(novel.last?.ch===c.id){readAt=k;readName=c.no+'화'}return`<div class="item" data-id="${c.id}"><span class="t"><b>${c.no}화</b>${tt?' '+esc(tt):''}</span><span class="m">${c.paras?'':'<span class="pill">예전 방식</span>'}${c.paras?.some((t,i)=>!t&&!isTrivial(c.src.split('\n')[i]||''))?'<span class="pill warn">누락</span>':''}${hanParas(c).length?'<span class="pill warn">한자</span>':''}${novel.last?.ch===c.id?'<span class="pill on">읽는 중</span>':''}</span></div>`});
+  renderList(rows,readAt,readName,cv?'장':'화');
   bulkUI(cs);
   const hc=cs.filter(c=>hanParas(c).length),hn=hc.reduce((a,c)=>a+hanParas(c).length,0);
   $('#hanBox').classList.toggle('hide',!hc.length&&!hanRun&&!$('#hanStat').textContent);if(!hanRun)$('#hanGo').classList.toggle('hide',!hc.length);
@@ -313,6 +318,23 @@ async function renderLib(){
   $$('#chapterList .item').forEach(e=>e.onclick=()=>openCh(e.dataset.id));
   $('#contBtn').disabled=!novel.last;
 }
+/* ---------- 서재 목록: 접기 + 페이지 넘기기 ---------- */
+const LIST_N=15;const listPg={},listRead={};
+function renderList(rows,readAt,readName,unit){const box=$('#listBox'),n=rows.length,pages=Math.max(1,Math.ceil(n/LIST_N)),key=novel.id+':'+unit;
+  if(!(key in listPg)||listRead[key]!==readAt){listPg[key]=readAt>=0?Math.floor(readAt/LIST_N):pages-1;listRead[key]=readAt}   // 처음·읽던 곳이 바뀌면 그 쪽으로
+  let pg=listPg[key]=Math.min(Math.max(0,listPg[key]),pages-1);
+  box.open=!!S.listOpen;box.ontoggle=()=>{S.listOpen=box.open;saveS()};
+  $('#listSum').innerHTML=`<b>목록</b> <span class="muted">${n}개 ${unit}${readName?` · 읽는 중 ${esc(readName)}`:''}</span>`;
+  $('#chapterList').innerHTML=n?rows.slice(pg*LIST_N,(pg+1)*LIST_N).join(''):'<p class="muted">아직 번역한 화가 없습니다. [번역] 탭에서 시작하세요.</p>';
+  $('#listPager').classList.toggle('hide',pages<2);
+  const go=p=>{listPg[key]=p;renderList(rows,readAt,readName,unit);$$('#chapterList .item').forEach(e=>e.onclick=()=>openCh(e.dataset.id))};
+  $('#listPgSel').innerHTML=Array.from({length:pages},(_,k)=>{const a=k*LIST_N,b=Math.min(n,a+LIST_N);return`<option value="${k}"${k===pg?' selected':''}>${a+1}~${b}</option>`}).join('');
+  $('#listPgSel').onchange=e=>go(+e.target.value);
+  $$('#listPager button').forEach(b=>{const t={first:0,prev:pg-1,next:pg+1,last:pages-1}[b.dataset.p];b.disabled=t<0||t>=pages||t===pg;b.onclick=()=>go(t)});
+  // 목록을 옆으로 밀어 쪽 넘기기
+  const el=$('#chapterList');el.ontouchstart=e=>{el._x=e.touches[0].clientX;el._y=e.touches[0].clientY};
+  el.ontouchend=e=>{if(el._x==null)return;const dx=e.changedTouches[0].clientX-el._x,dy=e.changedTouches[0].clientY-el._y;el._x=null;
+    if(Math.abs(dx)>60&&Math.abs(dx)>Math.abs(dy)*1.5){const t=pg+(dx<0?1:-1);if(t>=0&&t<pages)go(t)}}}
 /* ---------- 장 기준으로 보기 ----------
    사이트가 페이지(화)를 임의 분량으로 올려도, 본문 속 장 제목(第N章·제N장 등)을 찾아 실제 장 단위로 다시 묶어 보여 준다.
    저장은 페이지 그대로 두고(다음 화 가져오기·다시 번역은 페이지 단위), 보기만 장 기준. */
