@@ -68,8 +68,9 @@
 폰에서 Pages 주소 열기 → 설정 탭 → Google API 키, Worker 주소, TOKEN 입력 → (선택) **모델 목록 불러오기** → **연결 테스트**, **Worker 테스트** → 브라우저 메뉴 "홈 화면에 추가".
 
 ### 모델 고르기
-- 기본값 `gemini-flash-latest`: Google이 최신 Flash 모델로 자동 연결해 주는 이름이라 모델이 바뀌어도 고칠 필요가 없습니다(추천).
-- `gemini-flash-lite-latest`: 더 싸고 빠름 · `gemini-pro-latest`: 품질↑, 느리고 비쌈, 무료 한도 작음.
+- 기본값 `gemini-flash-lite-latest`: 가장 가볍고 저렴한 Flash-Lite 최신 모델로 Google이 자동 연결해 줍니다. 웹소설 번역엔 보통 충분합니다.
+- `gemini-flash-latest`: 번역 품질이 조금 더 좋고 조금 더 비쌈 · `gemini-pro-latest`: 품질 최고, 느리고 비쌈.
+- 서버 혼잡(503)·한도 초과 시 가벼운 순서(flash-lite → 2.5-flash-lite → flash → 2.5-flash)로 자동 전환합니다. 설정에서 끌 수 있습니다.
 - "생각(추론) 최소화"를 켜 두면 속도·비용이 줄어듭니다. 번역 품질이 아쉬우면 꺼 보세요.
 - 소설 내용(폭력·성인 묘사) 때문에 막히지 않도록 안전 필터는 가장 느슨하게(BLOCK_NONE) 설정되어 있습니다. 그래도 막히면 "Google이 응답을 막았습니다" 오류가 뜹니다.
 - 무료 한도 초과(429) 시 5초·10초·20초 기다렸다 자동 재시도합니다.

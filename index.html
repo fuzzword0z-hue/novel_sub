@@ -114,11 +114,11 @@ label{display:block;margin:12px 0 4px;color:var(--sub);font-size:14px}
     <b>Google Gemini API</b>
     <div class="muted">aistudio.google.com → Get API key 에서 발급 (AIza…로 시작)</div>
     <label>API 키 (이 브라우저에만 저장됨)</label><input id="apiKey" type="password" autocomplete="off" placeholder="AIza...">
-    <label>모델 (칸을 눌러 고르거나 직접 입력)</label><input id="model" list="modelList" autocomplete="off" placeholder="gemini-flash-latest">
-    <datalist id="modelList"><option value="gemini-flash-latest"><option value="gemini-flash-lite-latest"><option value="gemini-pro-latest"></datalist>
-    <div class="muted">flash-latest: 최신 Flash 자동 사용(추천) · flash-lite: 더 싸고 빠름 · pro: 품질↑ 느리고 비쌈</div>
+    <label>모델 (칸을 눌러 고르거나 직접 입력)</label><input id="model" list="modelList" autocomplete="off" placeholder="gemini-flash-lite-latest">
+    <datalist id="modelList"><option value="gemini-flash-lite-latest"><option value="gemini-flash-latest"><option value="gemini-pro-latest"></datalist>
+    <div class="muted">flash-lite-latest: 가장 가볍고 저렴(기본) · flash-latest: 번역 품질↑ 조금 비쌈 · pro: 품질 최고, 느리고 비쌈</div>
     <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="lowThink" style="width:auto"> 생각(추론) 최소화 — 빠르고 저렴, 번역엔 보통 충분</label>
-    <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="autoFallback" style="width:auto"> 혼잡·한도 초과 시 다른 모델로 자동 전환 (flash-lite → 2.5-flash → 2.5-flash-lite)</label>
+    <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="autoFallback" style="width:auto"> 혼잡·한도 초과 시 다른 모델로 자동 전환 (가벼운 모델부터: flash-lite → 2.5-flash-lite → flash → 2.5-flash)</label>
     <label>API 주소</label><input id="apiBase" placeholder="https://generativelanguage.googleapis.com">
     <div class="row" style="margin-top:8px"><button id="testBtn">연결 테스트</button><button id="modelsBtn">모델 목록 불러오기</button></div>
     <div id="gOut" class="muted" style="margin-top:6px;white-space:pre-wrap;word-break:break-all"></div>
@@ -176,9 +176,11 @@ const del=(st,k)=>req(tx(st,'readwrite').delete(k));
 const chaptersOf=async id=>(await req(tx('chapters').index('novel').getAll(id))).sort((a,b)=>a.no-b.no);
 
 /* ---------- 설정 (localStorage) ---------- */
-const S=Object.assign({apiKey:'',model:'gemini-flash-latest',apiBase:'https://generativelanguage.googleapis.com',lowThink:true,autoFallback:true,theme:'',ff:"'Noto Serif KR','Nanum Myeongjo',serif",fs:18,lh:1.85,workerUrl:'',workerToken:'',novel:null,showOrig:false,srcLang:'자동 감지',lastBackup:0,prefetch:false},JSON.parse(localStorage.getItem('tr-settings')||'{}'));
+const S=Object.assign({apiKey:'',model:'gemini-flash-lite-latest',apiBase:'https://generativelanguage.googleapis.com',lowThink:true,autoFallback:true,theme:'',ff:"'Noto Serif KR','Nanum Myeongjo',serif",fs:18,lh:1.85,workerUrl:'',workerToken:'',novel:null,showOrig:false,srcLang:'자동 감지',lastBackup:0,prefetch:false},JSON.parse(localStorage.getItem('tr-settings')||'{}'));
+// 기본 모델을 가장 가벼운 Flash-Lite로 변경 (예전 기본값을 그대로 쓰던 경우만)
+if(!S.liteDefault){if(!S.model||S.model==='gemini-flash-latest')S.model='gemini-flash-lite-latest';S.liteDefault=true;localStorage.setItem('tr-settings',JSON.stringify(S))}
 // 딥시크 설정에서 넘어온 경우 정리
-if(/deepseek/i.test(S.apiBase)||/^deepseek/.test(S.model)){S.apiBase='https://generativelanguage.googleapis.com';S.model='gemini-flash-latest';if(/^sk-/.test(S.apiKey))S.apiKey=''}
+if(/deepseek/i.test(S.apiBase)||/^deepseek/.test(S.model)){S.apiBase='https://generativelanguage.googleapis.com';S.model='gemini-flash-lite-latest';if(/^sk-/.test(S.apiKey))S.apiKey=''}
 const saveS=()=>localStorage.setItem('tr-settings',JSON.stringify(S));
 function applyLook(){document.body.className=S.theme;const r=document.documentElement.style;r.setProperty('--fs',S.fs+'px');r.setProperty('--lh',S.lh);r.setProperty('--ff',S.ff);
   $('#fsV').textContent=S.fs+'px';$('#lhV').textContent=S.lh;$$('#themes button').forEach(b=>b.classList.toggle('on',b.dataset.th===S.theme));$('#urlHint').textContent=S.workerUrl?'읽기 화면에서 [다음 화]를 누르면 다음 페이지도 자동으로 가져와 번역합니다.':'⚠ 설정 탭에서 Worker 주소를 먼저 넣어야 합니다.'}
@@ -247,7 +249,7 @@ function sysPrompt(lang,terms){
 ${terms.length?'\n용어집:\n'+terms.map(t=>`${t.src} → ${t.ko}`).join('\n'):''}`}
 /* Google Gemini 호출 (스트리밍). messages는 [{role:'system'|'user',content}] 형태로 받는다 */
 const SAFETY=['HARM_CATEGORY_HARASSMENT','HARM_CATEGORY_HATE_SPEECH','HARM_CATEGORY_SEXUALLY_EXPLICIT','HARM_CATEGORY_DANGEROUS_CONTENT'].map(category=>({category,threshold:'BLOCK_NONE'}));
-function thinkCfg(m){if(!S.lowThink)return null;if(/2\.5/.test(m))return{thinkingBudget:/pro/.test(m)?128:0};if(/gemini-(3|flash|pro)/.test(m)&&!/lite/.test(m))return{thinkingLevel:'low'};return null}
+function thinkCfg(m){if(!S.lowThink)return null;if(/2\.5/.test(m))return{thinkingBudget:/pro/.test(m)?128:0};if(/gemini-(3|flash|pro)/.test(m))return{thinkingLevel:/lite/.test(m)?'minimal':'low'};return null} // 모르는 값이면 자동으로 빼고 다시 요청
 /* 바깥 중지 신호 + 시간 제한을 합친 신호. arm(ms)로 제한 시간을 다시 건다 */
 function guard(outer){const c=new AbortController();let t=0;const g={signal:c.signal,timedOut:false,
   arm(ms){clearTimeout(t);t=setTimeout(()=>{g.timedOut=true;c.abort()},ms)},clear(){clearTimeout(t)}};
@@ -283,10 +285,10 @@ async function gemOnce(model,body,{stream,signal,onDelta,headMs,onStart}){
   if(!all.trim())throw new Error('Gemini가 빈 응답을 보냈습니다'+(why?` (${why})`:''));
   return all}
 /* 혼잡(503)·한도(429)·없는 모델(404)이면 다음 모델로 넘어간다 */
-const FALLBACKS=['gemini-flash-lite-latest','gemini-2.5-flash','gemini-2.5-flash-lite'];
+const FALLBACKS=['gemini-flash-lite-latest','gemini-2.5-flash-lite','gemini-flash-latest','gemini-2.5-flash']; // 가벼운(저렴한) 순
 let stickyModel=null; // 이번 접속 동안 잘 되던 대체 모델
 const cleanM=m=>(m||'').trim().replace(/^models\//,'');
-function modelChain(){const main=cleanM(S.model)||'gemini-flash-latest';
+function modelChain(){const main=cleanM(S.model)||'gemini-flash-lite-latest';
   const list=[main,...(S.autoFallback?FALLBACKS:[])].filter((m,i,a)=>m&&a.indexOf(m)===i);
   if(stickyModel&&list.includes(stickyModel))list.splice(list.indexOf(stickyModel),1),list.unshift(stickyModel);return list}
 async function callDS(messages,onDelta,signal,onWait=()=>{}){
@@ -326,7 +328,7 @@ async function diagGemini(log,signal){
   const step=async(name,ms,fn)=>{const t0=Date.now();const c=guard(signal);c.arm(ms);
     try{const v=await fn(c.signal);log(`${name}: ✓ ${v} (${((Date.now()-t0)/1000).toFixed(1)}초)`);return true}
     catch(e){const why=c.timedOut?`${ms/1000}초 동안 응답 없음`:e instanceof GemErr?`${e.status} ${e.gmsg}`:e.message;log(`${name}: ✗ ${why}`);if(e.name==='AbortError'&&!c.timedOut)throw e;return why}finally{c.clear()}};
-  const main=cleanM(S.model)||'gemini-flash-latest';
+  const main=cleanM(S.model)||'gemini-flash-lite-latest';
   const a=await step(`① 키 확인 (${main})`,15000,async sig=>{const r=await fetch(gUrl(main,''),{signal:sig,referrerPolicy:'strict-origin',headers:{'x-goog-api-key':S.apiKey}});if(!r.ok)throw await gemFail(r);const j=await r.json();return j.displayName||j.name});
   if(a!==true&&!/404/.test(a))return{ok:false,why:a};
   const body=t=>({contents:[{role:'user',parts:[{text:'"你好"를 한국어 한 단어로만 답해.'}]}],safetySettings:SAFETY,generationConfig:{maxOutputTokens:256,...(t?{thinkingConfig:t}:{})}});
