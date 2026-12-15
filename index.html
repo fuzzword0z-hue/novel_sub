@@ -120,6 +120,7 @@ label{display:block;margin:12px 0 4px;color:var(--sub);font-size:14px}
     <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="lowThink" style="width:auto"> 생각(추론) 최소화 — 빠르고 저렴, 번역엔 보통 충분</label>
     <label>API 주소</label><input id="apiBase" placeholder="https://generativelanguage.googleapis.com">
     <div class="row" style="margin-top:8px"><button id="testBtn">연결 테스트</button><button id="modelsBtn">모델 목록 불러오기</button></div>
+    <div id="gOut" class="muted" style="margin-top:6px;white-space:pre-wrap;word-break:break-all"></div>
   </div>
   <div class="card">
     <b>읽기 화면</b>
@@ -262,7 +263,7 @@ async function callDS(messages,onDelta,signal,onWait=()=>{}){
     if(sys)body.systemInstruction={parts:[{text:sys}]};
     const g=guard(signal);g.arm(120000);let r;
     onWait(attempt?`Gemini 다시 요청 중… (${attempt+1}번째)`:'Gemini 응답 기다리는 중…');
-    try{r=await fetch(`${S.apiBase.replace(/\/$/,'')}/v1beta/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`,{method:'POST',signal:g.signal,
+    try{r=await fetch(`${S.apiBase.replace(/\/$/,'')}/v1beta/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`,{method:'POST',signal:g.signal,referrerPolicy:'strict-origin',
       headers:{'Content-Type':'application/json','x-goog-api-key':S.apiKey},body:JSON.stringify(body)})}
     catch(e){g.clear();if(g.timedOut)throw new Error('Gemini가 2분 동안 응답하지 않았습니다. 잠시 뒤 다시 시도하거나 다른 모델을 골라 보세요');
       if(e.name!=='AbortError')throw new Error('Gemini에 연결하지 못했습니다 ('+e.message+') — 인터넷 연결이나 API 주소를 확인하세요');throw e}
@@ -286,12 +287,12 @@ async function callDS(messages,onDelta,signal,onWait=()=>{}){
     if(!all.trim())throw new Error('Gemini가 빈 응답을 보냈습니다. 다시 시도해 주세요');
     return all}}
 async function loadModels(){
-  if(!S.apiKey){toast('API 키를 먼저 입력하세요');return}
-  try{const r=await fetch(`${S.apiBase.replace(/\/$/,'')}/v1beta/models?pageSize=200`,{headers:{'x-goog-api-key':S.apiKey}});const j=await r.json();
+  syncSet();const out=$('#gOut');if(!S.apiKey){out.textContent='❌ API 키 칸이 비어 있습니다';return}out.textContent='모델 목록 불러오는 중…';
+  try{const r=await fetch(`${S.apiBase.replace(/\/$/,'')}/v1beta/models?pageSize=200`,{referrerPolicy:'strict-origin',headers:{'x-goog-api-key':S.apiKey}});const j=await r.json();
     if(!r.ok)throw new Error(j.error?.message||r.status);
     const ms=j.models.filter(m=>m.supportedGenerationMethods?.includes('generateContent')&&/gemini/.test(m.name)&&!/(embedding|tts|image|audio|live|robotics|computer)/.test(m.name)).map(m=>m.name.replace('models/',''));
-    $('#modelList').innerHTML=ms.map(m=>`<option value="${esc(m)}">`).join('');toast(`모델 ${ms.length}개를 불러왔어요. 모델 칸을 눌러 고르세요`,3500)}
-  catch(e){toast('모델 목록 실패: '+e.message,5000)}}
+    $('#modelList').innerHTML=ms.map(m=>`<option value="${esc(m)}">`).join('');out.textContent=`✅ 모델 ${ms.length}개를 불러왔어요. 모델 칸을 누르면 고를 수 있습니다.\n${ms.join(', ')}`}
+  catch(e){out.textContent='❌ 모델 목록 실패: '+e.message+'\n'+hint(e.message)}}
 
 /* 긴 본문은 문단 단위로 나눠 순서대로 번역 */
 function chunk(text,max=2500){const ps=text.split(/\n/);const out=[];let cur='';
@@ -522,6 +523,7 @@ async function renameTerm(i,to){const g=novel.glossary[i],from=g.ko;if(!to||to==
   if(curCh){curCh=await get('chapters',curCh.id)}toast(`${total}곳 수정 완료`);renderGlo()}
 
 /* ---------- 설정 ---------- */
+function syncSet(){for(const k of['apiKey','model','apiBase','workerUrl','workerToken']){const v=$('#'+k).value.trim();if(S[k]!==v){S[k]=v}}if(!S.apiBase)S.apiBase='https://generativelanguage.googleapis.com';saveS()}
 function bindSet(){
   for(const k of['apiKey','model','apiBase','workerUrl','workerToken','ff']){const e=$('#'+k);e.value=S[k];e.onchange=()=>{S[k]=e.value.trim();saveS();applyLook()}}
   for(const k of['fs','lh']){const e=$('#'+k);e.value=S[k];e.oninput=()=>{S[k]=+e.value;saveS();applyLook()}}
@@ -531,7 +533,30 @@ function bindSet(){
   const bm=`javascript:location.href='${location.origin+location.pathname}?url='+encodeURIComponent(location.href)`;$('#bmk').value=bm;$('#bmkLink').href=bm;
   $('#lastBk').textContent=S.lastBackup?'마지막 백업: '+new Date(S.lastBackup).toLocaleString():'아직 백업한 적이 없습니다.';
 }
-$('#testBtn').onclick=async()=>{try{$('#testBtn').disabled=true;const t=await callDS([{role:'user',content:'"你好"를 한국어 한 단어로만 답해.'}]);toast('연결 성공 · 응답: '+t.trim().slice(0,40));}catch(e){toast(e.message,5000)}finally{$('#testBtn').disabled=false}};
+function hint(m){
+  if(/API_KEY_INVALID|API key not valid/i.test(m))return'→ API 키가 틀렸습니다. AI Studio에서 키를 다시 복사해 붙여넣으세요 (앞뒤 공백 주의)';
+  if(/REFERRER|referer/i.test(m))return'→ 키에 웹사이트 제한이 걸려 있는데 이 주소가 허용 목록에 없습니다. Google Cloud 콘솔에서 '+location.origin+'/* 를 추가하세요';
+  if(/not found|is not supported|404/i.test(m))return'→ 모델 이름이 잘못됐습니다. [모델 목록 불러오기] 후 목록에서 고르세요';
+  if(/location|region|not available in your country/i.test(m))return'→ 이 지역에서 Gemini API를 쓸 수 없다는 응답입니다';
+  if(/429|quota|exhausted/i.test(m))return'→ 사용 한도 초과입니다. 잠시 뒤 다시 시도하거나 결제를 연결하세요';
+  if(/403|PERMISSION/i.test(m))return'→ 키에 Generative Language API 사용 권한이 없습니다. AI Studio에서 새 키를 만들어 보세요';
+  if(/Failed to fetch|연결하지 못했습니다/i.test(m))return'→ Google에 연결하지 못했습니다. 인터넷 연결과 API 주소(https://generativelanguage.googleapis.com)를 확인하세요';
+  return''}
+$('#testBtn').onclick=async()=>{
+  syncSet();const out=$('#gOut'),btn=$('#testBtn');
+  if(!S.apiKey){out.textContent='❌ API 키 칸이 비어 있습니다. AI Studio에서 발급한 키(AIza…)를 넣어 주세요';return}
+  const ctl=new AbortController(),t0=Date.now();btn.disabled=true;
+  const show=m=>{out.textContent=`모델: ${S.model||'gemini-flash-latest'}\n${m}`};
+  let state='Gemini에 요청 보내는 중…';show(state);
+  const tick=setInterval(()=>show(`${state} (${Math.round((Date.now()-t0)/1000)}초)`),500);
+  const cap=setTimeout(()=>ctl.abort(),60000);
+  try{
+    const t=await callDS([{role:'user',content:'"你好"를 한국어 한 단어로만 답해.'}],null,ctl.signal,m=>{state=m});
+    clearInterval(tick);show(`✅ 연결 성공 (${((Date.now()-t0)/1000).toFixed(1)}초)\n응답: ${t.trim().slice(0,60)}`);toast('Gemini 연결 성공');
+  }catch(e){clearInterval(tick);
+    const m=e.name==='AbortError'?'60초 안에 응답이 없어 테스트를 멈췄습니다. 모델을 gemini-flash-lite-latest 로 바꿔 보거나 잠시 뒤 다시 시도하세요':e.message;
+    show(`❌ ${m}\n${hint(m)}`)}
+  finally{clearInterval(tick);clearTimeout(cap);btn.disabled=false}};
 
 /* ---------- 백업 ---------- */
 $('#expBtn').onclick=async()=>{const{apiKey,workerToken,...set}=S;
