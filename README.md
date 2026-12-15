@@ -1,6 +1,6 @@
 # 개인용 웹소설 번역기 — 설계
 
-혼자 쓰는 딥시크 번역기입니다. **소설 페이지 주소를 넣으면 본문을 가져와 바로 번역**하고, [다음 화]를 누르면 다음 페이지도 자동으로 가져와 번역합니다.
+혼자 쓰는 Google Gemini 번역기입니다. **소설 페이지 주소를 넣으면 본문을 가져와 바로 번역**하고, [다음 화]를 누르면 다음 페이지도 자동으로 가져와 번역합니다.
 
 ## 1. 전체 구조
 
@@ -8,7 +8,7 @@
 [폰/PC 브라우저]  index.html (GitHub Pages)
    ├─ 설정·API 키 ─────────── localStorage (이 브라우저에만)
    ├─ 작품·화·용어집·읽던 위치 ─ IndexedDB  (이 브라우저에만)
-   ├─ 번역 ──────────────── api.deepseek.com (직접 호출, 스트리밍)
+   ├─ 번역 ──────────────── Google Gemini API (브라우저에서 직접 호출, 스트리밍)
    └─ 본문 가져오기 ───────── 내 Cloudflare Worker(worker.js) → 소설 사이트
 ```
 
@@ -49,8 +49,11 @@
 
 ## 5. 설치
 
-### ① 딥시크
-platform.deepseek.com → 소액 충전 → API Keys에서 키 발급.
+### ① Google Gemini API 키
+1. aistudio.google.com 접속 → Google 계정 로그인 → **Get API key → Create API key** (`AIza…`로 시작).
+2. 무료로도 쓸 수 있지만 분당·하루 요청 한도가 있고, 무료 등급에선 입력 내용이 Google 서비스 개선에 쓰일 수 있습니다. 많이 쓰거나 이게 싫으면 AI Studio에서 결제(Billing)를 연결하세요.
+3. 결제를 연결했다면 Google Cloud 콘솔에서 **예산 알림**을 걸어 두세요(키가 새도 피해를 바로 알 수 있게).
+4. 키 보호: Cloud 콘솔 → API 및 서비스 → 사용자 인증 정보 → 키 편집 → **API 제한: Generative Language API만**, (선택) **웹사이트 제한: 내 Pages 주소** (`https://아이디.github.io/*`).
 
 ### ② GitHub Pages
 저장소 Settings → Pages → Branch `main` / `(root)` → Save → 1~2분 뒤 주소 생성.
@@ -62,10 +65,14 @@ platform.deepseek.com → 소액 충전 → API Keys에서 키 발급.
 4. 주소(`https://이름.계정.workers.dev`)를 복사.
 
 ### ④ 번역기 설정
-폰에서 Pages 주소 열기 → 설정 탭 → 딥시크 키, Worker 주소, TOKEN 입력 → **연결 테스트**, **Worker 테스트** → 브라우저 메뉴 "홈 화면에 추가".
+폰에서 Pages 주소 열기 → 설정 탭 → Google API 키, Worker 주소, TOKEN 입력 → (선택) **모델 목록 불러오기** → **연결 테스트**, **Worker 테스트** → 브라우저 메뉴 "홈 화면에 추가".
 
-### 딥시크 연결 테스트가 "Failed to fetch"면
-브라우저에서 딥시크 직접 호출이 막힌 경우입니다. Worker 변수에 `DEEPSEEK` = `1`(Text)을 추가하고, 설정의 **API 주소**를 `https://내워커.workers.dev/deepseek`으로 바꾸세요.
+### 모델 고르기
+- 기본값 `gemini-flash-latest`: Google이 최신 Flash 모델로 자동 연결해 주는 이름이라 모델이 바뀌어도 고칠 필요가 없습니다(추천).
+- `gemini-flash-lite-latest`: 더 싸고 빠름 · `gemini-pro-latest`: 품질↑, 느리고 비쌈, 무료 한도 작음.
+- "생각(추론) 최소화"를 켜 두면 속도·비용이 줄어듭니다. 번역 품질이 아쉬우면 꺼 보세요.
+- 소설 내용(폭력·성인 묘사) 때문에 막히지 않도록 안전 필터는 가장 느슨하게(BLOCK_NONE) 설정되어 있습니다. 그래도 막히면 "Google이 응답을 막았습니다" 오류가 뜹니다.
+- 무료 한도 초과(429) 시 5초·10초·20초 기다렸다 자동 재시도합니다.
 
 ## 6. 한계
 - 로그인·유료 화, Cloudflare 봇 차단 사이트, 본문을 자바스크립트로 그리는 사이트는 가져오지 못할 수 있습니다 → 붙여넣기 사용.
@@ -74,5 +81,5 @@ platform.deepseek.com → 소액 충전 → API Keys에서 키 발급.
 
 ## 7. 지킬 것
 - API 키·TOKEN을 코드·저장소에 적지 않기(설정 칸에만).
-- 딥시크는 소액만 충전.
+- 결제를 연결했다면 예산 알림 설정, API 키는 Generative Language API로만 제한.
 - 브라우저 데이터를 지우면 번역 기록도 사라짐 → 주기적으로 백업.

@@ -111,11 +111,15 @@ label{display:block;margin:12px 0 4px;color:var(--sub);font-size:14px}
 <!-- 설정 -->
 <section id="set" class="hide">
   <div class="card">
-    <b>딥시크 API</b>
-    <label>API 키 (이 브라우저에만 저장됨)</label><input id="apiKey" type="password" autocomplete="off" placeholder="sk-...">
-    <label>모델</label><select id="model"><option value="deepseek-chat">deepseek-chat (빠름·저렴)</option><option value="deepseek-reasoner">deepseek-reasoner (느림)</option></select>
-    <label>API 주소</label><input id="apiBase" placeholder="https://api.deepseek.com">
-    <div class="row" style="margin-top:8px"><button id="testBtn">연결 테스트</button></div>
+    <b>Google Gemini API</b>
+    <div class="muted">aistudio.google.com → Get API key 에서 발급 (AIza…로 시작)</div>
+    <label>API 키 (이 브라우저에만 저장됨)</label><input id="apiKey" type="password" autocomplete="off" placeholder="AIza...">
+    <label>모델 (칸을 눌러 고르거나 직접 입력)</label><input id="model" list="modelList" autocomplete="off" placeholder="gemini-flash-latest">
+    <datalist id="modelList"><option value="gemini-flash-latest"><option value="gemini-flash-lite-latest"><option value="gemini-pro-latest"></datalist>
+    <div class="muted">flash-latest: 최신 Flash 자동 사용(추천) · flash-lite: 더 싸고 빠름 · pro: 품질↑ 느리고 비쌈</div>
+    <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="lowThink" style="width:auto"> 생각(추론) 최소화 — 빠르고 저렴, 번역엔 보통 충분</label>
+    <label>API 주소</label><input id="apiBase" placeholder="https://generativelanguage.googleapis.com">
+    <div class="row" style="margin-top:8px"><button id="testBtn">연결 테스트</button><button id="modelsBtn">모델 목록 불러오기</button></div>
   </div>
   <div class="card">
     <b>읽기 화면</b>
@@ -169,7 +173,9 @@ const del=(st,k)=>req(tx(st,'readwrite').delete(k));
 const chaptersOf=async id=>(await req(tx('chapters').index('novel').getAll(id))).sort((a,b)=>a.no-b.no);
 
 /* ---------- 설정 (localStorage) ---------- */
-const S=Object.assign({apiKey:'',model:'deepseek-chat',apiBase:'https://api.deepseek.com',theme:'',ff:"'Noto Serif KR','Nanum Myeongjo',serif",fs:18,lh:1.85,workerUrl:'',workerToken:'',novel:null,showOrig:false,srcLang:'자동 감지',lastBackup:0,prefetch:false},JSON.parse(localStorage.getItem('tr-settings')||'{}'));
+const S=Object.assign({apiKey:'',model:'gemini-flash-latest',apiBase:'https://generativelanguage.googleapis.com',lowThink:true,theme:'',ff:"'Noto Serif KR','Nanum Myeongjo',serif",fs:18,lh:1.85,workerUrl:'',workerToken:'',novel:null,showOrig:false,srcLang:'자동 감지',lastBackup:0,prefetch:false},JSON.parse(localStorage.getItem('tr-settings')||'{}'));
+// 딥시크 설정에서 넘어온 경우 정리
+if(/deepseek/i.test(S.apiBase)||/^deepseek/.test(S.model)){S.apiBase='https://generativelanguage.googleapis.com';S.model='gemini-flash-latest';if(/^sk-/.test(S.apiKey))S.apiKey=''}
 const saveS=()=>localStorage.setItem('tr-settings',JSON.stringify(S));
 function applyLook(){document.body.className=S.theme;const r=document.documentElement.style;r.setProperty('--fs',S.fs+'px');r.setProperty('--lh',S.lh);r.setProperty('--ff',S.ff);
   $('#fsV').textContent=S.fs+'px';$('#lhV').textContent=S.lh;$$('#themes button').forEach(b=>b.classList.toggle('on',b.dataset.th===S.theme));$('#urlHint').textContent=S.workerUrl?'읽기 화면에서 [다음 화]를 누르면 다음 페이지도 자동으로 가져와 번역합니다.':'⚠ 설정 탭에서 Worker 주소를 먼저 넣어야 합니다.'}
@@ -225,7 +231,7 @@ async function step(d){if(!curCh)return;const cs=await chaptersOf(curCh.novelId)
 $('#prevBtn').onclick=()=>step(-1);$('#nextBtn').onclick=()=>step(1);$('#listBtn').onclick=()=>show('lib');
 $('#retrBtn').onclick=()=>{if(!curCh)return;if(curCh.srcUrl&&confirm('원문 페이지에서 다시 가져와 번역할까요?\n(취소 = 붙여넣기 칸에서 다시 번역)'))return goUrl(curCh.srcUrl,{force:true});$('details.card').open=true;show('tr');$('#chNo').value=curCh.no;$('#chTitle').value=curCh.title||'';$('#src').value=curCh.src;retrId=curCh.id};
 
-/* ---------- 딥시크 호출 ---------- */
+/* ---------- 번역 모델 (Google Gemini) ---------- */
 const MARK='<<<TERMS>>>';
 function sysPrompt(lang,terms){
   return `너는 ${lang} 웹소설을 한국어로 옮기는 전문 번역가다.
@@ -236,18 +242,42 @@ function sysPrompt(lang,terms){
 - 설명, 주석, 원문을 덧붙이지 말고 번역문만 출력한다.
 - 번역이 모두 끝나면 새 줄에 정확히 ${MARK} 를 쓰고, 용어집에 없는 새 고유명사(인물·지명·조직·무공/스킬·아이템·칭호)를 JSON 배열로 출력한다. 형식: [{"src":"원문 표기","ko":"번역어","note":"인물/지명/…"}]. 없으면 [].
 ${terms.length?'\n용어집:\n'+terms.map(t=>`${t.src} → ${t.ko}`).join('\n'):''}`}
+/* Google Gemini 호출 (스트리밍). messages는 [{role:'system'|'user',content}] 형태로 받는다 */
+const SAFETY=['HARM_CATEGORY_HARASSMENT','HARM_CATEGORY_HATE_SPEECH','HARM_CATEGORY_SEXUALLY_EXPLICIT','HARM_CATEGORY_DANGEROUS_CONTENT'].map(category=>({category,threshold:'BLOCK_NONE'}));
+function thinkCfg(m){if(!S.lowThink)return null;if(/2\.5/.test(m))return{thinkingBudget:/pro/.test(m)?128:0};if(/gemini-(3|flash|pro)/.test(m)&&!/lite/.test(m))return{thinkingLevel:'low'};return null}
+const sleep=(ms,signal)=>new Promise((res,rej)=>{const t=setTimeout(res,ms);signal?.addEventListener('abort',()=>{clearTimeout(t);rej(new DOMException('중지','AbortError'))},{once:true})});
 async function callDS(messages,onDelta,signal){
-  if(!S.apiKey)throw new Error('설정 탭에서 API 키를 먼저 입력하세요');
-  const r=await fetch(S.apiBase.replace(/\/$/,'')+'/chat/completions',{method:'POST',signal,
-    headers:{'Content-Type':'application/json',Authorization:'Bearer '+S.apiKey},
-    body:JSON.stringify({model:S.model,messages,stream:true,temperature:1.3,max_tokens:8192})});
-  if(!r.ok){const t=await r.text();throw new Error(`API 오류 ${r.status}: ${t.slice(0,200)}`)}
-  const rd=r.body.getReader(),dec=new TextDecoder();let buf='',all='';
-  for(;;){const{done,value}=await rd.read();if(done)break;buf+=dec.decode(value,{stream:true});
-    const lines=buf.split('\n');buf=lines.pop();
-    for(const l of lines){const s=l.trim();if(!s.startsWith('data:'))continue;const d=s.slice(5).trim();if(d==='[DONE]')continue;
-      try{const x=JSON.parse(d).choices?.[0]?.delta?.content;if(x){all+=x;onDelta(all)}}catch{}}}
-  return all}
+  if(!S.apiKey)throw new Error('설정 탭에서 Google API 키를 먼저 입력하세요');
+  const sys=messages.filter(m=>m.role==='system').map(m=>m.content).join('\n\n');
+  const user=messages.filter(m=>m.role!=='system').map(m=>m.content).join('\n\n---\n번역할 원문:\n');
+  const model=(S.model||'gemini-flash-latest').replace(/^models\//,'');
+  let think=thinkCfg(model);
+  for(let attempt=0;;attempt++){
+    const body={contents:[{role:'user',parts:[{text:user}]}],safetySettings:SAFETY,generationConfig:{temperature:0.8,maxOutputTokens:16384,...(think?{thinkingConfig:think}:{})}};
+    if(sys)body.systemInstruction={parts:[{text:sys}]};
+    const r=await fetch(`${S.apiBase.replace(/\/$/,'')}/v1beta/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`,{method:'POST',signal,
+      headers:{'Content-Type':'application/json','x-goog-api-key':S.apiKey},body:JSON.stringify(body)});
+    if(!r.ok){const t=await r.text();
+      if(r.status===400&&think&&/think/i.test(t)){think=null;continue}           // 이 모델이 생각 설정을 모르면 빼고 다시
+      if((r.status===429||r.status>=500)&&attempt<3){onDelta?.('');await sleep(5000*2**attempt,signal);continue} // 무료 한도·일시 오류: 기다렸다 재시도
+      let msg=t;try{msg=JSON.parse(t).error.message}catch{}
+      throw new Error(`API 오류 ${r.status}: ${msg.slice(0,200)}${r.status===429?' (무료 사용 한도 초과일 수 있어요)':''}`)}
+    const rd=r.body.getReader(),dec=new TextDecoder();let buf='',all='',why='';
+    for(;;){const{done,value}=await rd.read();if(done)break;buf+=dec.decode(value,{stream:true});
+      const lines=buf.split('\n');buf=lines.pop();
+      for(const l of lines){const s=l.trim();if(!s.startsWith('data:'))continue;
+        try{const j=JSON.parse(s.slice(5));if(j.promptFeedback?.blockReason)why='차단: '+j.promptFeedback.blockReason;
+          const c=j.candidates?.[0];if(c?.finishReason&&!/STOP|MAX_TOKENS/.test(c.finishReason))why='중단: '+c.finishReason;
+          const x=(c?.content?.parts||[]).filter(p=>!p.thought).map(p=>p.text||'').join('');if(x){all+=x;onDelta?.(all)}}catch{}}}
+    if(!all&&why)throw new Error(`Google이 응답을 막았습니다 (${why})`);
+    return all}}
+async function loadModels(){
+  if(!S.apiKey){toast('API 키를 먼저 입력하세요');return}
+  try{const r=await fetch(`${S.apiBase.replace(/\/$/,'')}/v1beta/models?pageSize=200`,{headers:{'x-goog-api-key':S.apiKey}});const j=await r.json();
+    if(!r.ok)throw new Error(j.error?.message||r.status);
+    const ms=j.models.filter(m=>m.supportedGenerationMethods?.includes('generateContent')&&/gemini/.test(m.name)&&!/(embedding|tts|image|audio|live|robotics|computer)/.test(m.name)).map(m=>m.name.replace('models/',''));
+    $('#modelList').innerHTML=ms.map(m=>`<option value="${esc(m)}">`).join('');toast(`모델 ${ms.length}개를 불러왔어요. 모델 칸을 눌러 고르세요`,3500)}
+  catch(e){toast('모델 목록 실패: '+e.message,5000)}}
 
 /* 긴 본문은 문단 단위로 나눠 순서대로 번역 */
 function chunk(text,max=2500){const ps=text.split(/\n/);const out=[];let cur='';
@@ -367,7 +397,7 @@ async function goUrl(url,{force=false}={}){
     busy=false;if(added)toast(`새 용어 ${added}개 자동 등록`);
     await openCh(ch.id);
   }catch(e){
-    $('#liveS').textContent=e.name==='AbortError'?'중지했습니다.':'오류: '+e.message+(/Failed to fetch/.test(e.message)?' — Worker 주소 또는 딥시크 연결(CORS)을 확인하세요':'');
+    $('#liveS').textContent=e.name==='AbortError'?'중지했습니다.':'오류: '+e.message+(/Failed to fetch/.test(e.message)?' — Worker 주소 또는 인터넷 연결을 확인하세요':'');
     $('#liveStop')?.remove();
   }finally{busy=false;liveAbort=null}}
 
@@ -403,7 +433,7 @@ $('#goBtn').onclick=async()=>{
     $('#prog').textContent=`완료 · 저장됨${added?` · 새 용어 ${added}개 등록`:''}`;
     $('#src').value='';$('#chTitle').value='';$('#chNo').value=no+1;retrId=null;
     toast('저장했습니다. [읽기]에서 볼 수 있어요');curCh=ch;
-  }catch(e){$('#prog').textContent=e.name==='AbortError'?'중지됨':'오류: '+e.message+(e.message.includes('Failed to fetch')?' (네트워크/CORS 차단일 수 있음 → README의 Cloudflare 중계 참고)':'')}
+  }catch(e){$('#prog').textContent=e.name==='AbortError'?'중지됨':'오류: '+e.message+(e.message.includes('Failed to fetch')?' (인터넷 연결 또는 API 주소를 확인하세요)':'')}
   finally{$('#goBtn').disabled=false;$('#stopBtn').disabled=true;pasteAbort=null}
 };
 
@@ -443,11 +473,12 @@ function bindSet(){
   for(const k of['apiKey','model','apiBase','workerUrl','workerToken','ff']){const e=$('#'+k);e.value=S[k];e.onchange=()=>{S[k]=e.value.trim();saveS();applyLook()}}
   for(const k of['fs','lh']){const e=$('#'+k);e.value=S[k];e.oninput=()=>{S[k]=+e.value;saveS();applyLook()}}
   $$('#themes button').forEach(b=>b.onclick=()=>{S.theme=b.dataset.th;saveS();applyLook()});
+  $('#lowThink').checked=S.lowThink;$('#lowThink').onchange=e=>{S.lowThink=e.target.checked;saveS()};$('#modelsBtn').onclick=loadModels;
   $('#prefetch').checked=S.prefetch;$('#prefetch').onchange=e=>{S.prefetch=e.target.checked;saveS()};
   const bm=`javascript:location.href='${location.origin+location.pathname}?url='+encodeURIComponent(location.href)`;$('#bmk').value=bm;$('#bmkLink').href=bm;
   $('#lastBk').textContent=S.lastBackup?'마지막 백업: '+new Date(S.lastBackup).toLocaleString():'아직 백업한 적이 없습니다.';
 }
-$('#testBtn').onclick=async()=>{try{$('#testBtn').disabled=true;await callDS([{role:'user',content:'"你好"를 한국어로 한 단어로.'}],t=>toast('응답: '+t));}catch(e){toast(e.message,5000)}finally{$('#testBtn').disabled=false}};
+$('#testBtn').onclick=async()=>{try{$('#testBtn').disabled=true;const t=await callDS([{role:'user',content:'"你好"를 한국어 한 단어로만 답해.'}]);toast('연결 성공 · 응답: '+t.trim().slice(0,40));}catch(e){toast(e.message,5000)}finally{$('#testBtn').disabled=false}};
 
 /* ---------- 백업 ---------- */
 $('#expBtn').onclick=async()=>{const{apiKey,workerToken,...set}=S;
@@ -462,7 +493,7 @@ $('#impFile').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{cons
 
 /* ---------- 시작 ---------- */
 (async()=>{await openDB();navigator.storage?.persist?.();await loadNovel(S.novel);applyLook();bindSet();
-  if(!S.apiKey)toast('설정 탭에서 딥시크 API 키를 입력하세요',4000);
+  if(!S.apiKey)toast('설정 탭에서 Google API 키를 입력하세요',4000);
   if(S.lastBackup&&Date.now()-S.lastBackup>7*864e5)setTimeout(()=>toast('백업한 지 일주일이 넘었어요 (설정 → 백업)',4000),4500);
   const qu=new URLSearchParams(location.search).get('url');
   if(qu){history.replaceState(null,'',location.pathname);goUrl(qu)}else show(novel?.last?'lib':'tr')})();
