@@ -44,6 +44,9 @@ textarea{min-height:200px;resize:vertical}
 label{display:block;margin:12px 0 4px;color:var(--sub);font-size:14px}
 .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .row>*{flex:1}
+.apisec{border-top:1px solid var(--line);margin-top:10px;padding-top:8px}
+.engine{font-size:12px;font-family:system-ui;margin:-4px 0 10px}
+.fillbox{border-color:#e3a5a5}
 .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px;margin:10px 0}
 .muted{color:var(--sub);font-size:14px}
 .hide{display:none!important}
@@ -165,17 +168,25 @@ body.readmode.immersive .nav{transform:translateY(110%)}
 <!-- 설정 -->
 <section id="set" class="hide">
   <div class="card">
-    <b>Google Gemini API</b>
-    <div class="muted">aistudio.google.com → Get API key 에서 발급 (AIza…로 시작)</div>
-    <label>API 키 (이 브라우저에만 저장됨)</label><input id="apiKey" type="password" autocomplete="off" placeholder="AIza...">
-    <label>모델 (칸을 눌러 고르거나 직접 입력)</label><input id="model" list="modelList" autocomplete="off" placeholder="gemini-flash-latest">
-    <datalist id="modelList"><option value="gemini-flash-latest"><option value="gemini-pro-latest"></datalist>
-    <div class="muted">flash-latest: 기본 (가장 낮은 단계) · pro: 품질 최고, 느리고 비쌈 · Flash-Lite는 번역 품질 때문에 쓰지 않아요</div>
-    <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="lowThink" style="width:auto"> 생각(추론) 최소화 — 빠르고 저렴, 번역엔 보통 충분</label>
-    <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="autoFallback" style="width:auto"> 혼잡·한도 초과 시 다른 모델로 자동 전환 (내 키로 쓸 수 있는 Flash 모델 중 최신 버전부터)</label>
-    <label>API 주소</label><input id="apiBase" placeholder="https://generativelanguage.googleapis.com">
-    <div class="row" style="margin-top:8px"><button id="testBtn">연결 테스트</button><button id="modelsBtn">모델 목록 불러오기</button></div>
-    <div id="gOut" class="muted" style="margin-top:6px;white-space:pre-wrap;word-break:break-all"></div>
+    <b>번역 API</b>
+    <div class="muted">키는 이 브라우저에만 저장됩니다. 코드와 백업 파일에는 들어가지 않아요.</div>
+    <label>먼저 쓸 API</label><select id="primary"><option value="gpt">GPT (OpenAI)</option><option value="gemini">Gemini (Google)</option></select>
+    <div class="muted">먼저 쓸 API가 실패했을 때만 다른 쪽으로 넘어갑니다(20초 무응답·혼잡·한도·연결 끊김·빈 응답·거절). 막힌 모델은 5분 동안 건너뛰어요. 키가 하나만 있으면 그것만 씁니다.</div>
+    <div class="apisec"><b>OpenAI (GPT)</b>
+      <div class="muted">platform.openai.com → API keys 에서 발급 (sk-…로 시작)</div>
+      <label>OpenAI API 키</label><input id="gptKey" type="password" autocomplete="off" placeholder="sk-...">
+      <label>GPT 모델</label><input id="gptModel" autocomplete="off" placeholder="gpt-6-luna">
+    </div>
+    <div class="apisec"><b>Google Gemini</b>
+      <div class="muted">aistudio.google.com → Get API key 에서 발급 (AIza…로 시작)</div>
+      <label>Gemini API 키</label><input id="apiKey" type="password" autocomplete="off" placeholder="AIza...">
+      <label>Gemini 모델 순서 (쉼표로 구분, 앞에서부터 시도)</label><input id="gemModels" autocomplete="off" placeholder="gemini-4-hydrogen, gemini-3.8-flash, gemini-3.6-flash">
+      <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="lowThink" style="width:auto"> 생각(추론) 최소화 — 빠르고 저렴 (3.8 Flash는 항상 low)</label>
+      <label>Gemini API 주소</label><input id="apiBase" placeholder="https://generativelanguage.googleapis.com">
+    </div>
+    <div class="row" style="margin-top:10px"><button id="testBtn">연결 테스트</button><button id="modelsBtn">Gemini 모델 목록</button></div>
+    <div class="apisec"><b>GPT 테스트 결과</b><div id="gptOut" class="muted" style="white-space:pre-wrap;word-break:break-all">아직 테스트하지 않았어요</div></div>
+    <div class="apisec"><b>Gemini 테스트 결과</b><div id="gOut" class="muted" style="white-space:pre-wrap;word-break:break-all">아직 테스트하지 않았어요</div></div>
   </div>
   <div class="card">
     <b>읽기 화면</b>
@@ -238,11 +249,10 @@ const del=(st,k)=>req(tx(st,'readwrite').delete(k));
 const chaptersOf=async id=>(await req(tx('chapters').index('novel').getAll(id))).sort((a,b)=>a.no-b.no);
 
 /* ---------- 설정 (localStorage) ---------- */
-const S=Object.assign({apiKey:'',model:'gemini-flash-latest',apiBase:'https://generativelanguage.googleapis.com',lowThink:true,autoFallback:true,theme:'',ff:"'KoPubWorldBatang','Noto Serif KR',serif",fs:18,lh:1.85,workerUrl:'',workerToken:'',novel:null,showOrig:false,srcLang:'자동 감지',lastBackup:0,prefetch:false},JSON.parse(localStorage.getItem('tr-settings')||'{}'));
-// 가장 낮은 단계를 Flash로: Flash-Lite를 쓰던 설정은 Flash로 바꿈
-if(!S.model||/lite/i.test(S.model)){S.model='gemini-flash-latest';localStorage.setItem('tr-settings',JSON.stringify(S))}
-// 딥시크 설정에서 넘어온 경우 정리
-if(/deepseek/i.test(S.apiBase)||/^deepseek/.test(S.model)){S.apiBase='https://generativelanguage.googleapis.com';S.model='gemini-flash-latest';if(/^sk-/.test(S.apiKey))S.apiKey=''}
+const S=Object.assign({apiKey:'',gptKey:'',gptModel:'gpt-6-luna',primary:'gpt',gemModels:'gemini-4-hydrogen, gemini-3.8-flash, gemini-3.6-flash',apiBase:'https://generativelanguage.googleapis.com',lowThink:true,theme:'',ff:"'KoPubWorldBatang','Noto Serif KR',serif",fs:18,lh:1.85,workerUrl:'',workerToken:'',novel:null,showOrig:false,srcLang:'자동 감지',lastBackup:0,prefetch:false},JSON.parse(localStorage.getItem('tr-settings')||'{}'));
+// 예전 설정 정리 (Gemini 한 모델 → 모델 순서 목록, 자동 전환은 항상 켬)
+delete S.model;delete S.autoFallback;delete S.modelCache;delete S.liteDefault;
+if(/deepseek/i.test(S.apiBase))S.apiBase='https://generativelanguage.googleapis.com';
 const saveS=()=>localStorage.setItem('tr-settings',JSON.stringify(S));
 function applyLook(){document.body.className=S.theme;const r=document.documentElement.style;r.setProperty('--fs',S.fs+'px');r.setProperty('--lh',S.lh);r.setProperty('--ff',S.ff);
   $('#fsV').textContent=S.fs+'px';$('#lhV').textContent=S.lh;$$('#themes button').forEach(b=>b.classList.toggle('on',b.dataset.th===S.theme));$('#urlHint').textContent=S.workerUrl?'읽기 화면에서 [다음 화]를 누르면 다음 페이지도 자동으로 가져와 번역합니다.':'⚠ 설정 탭에서 Worker 주소를 먼저 넣어야 합니다.'}
@@ -282,7 +292,7 @@ async function renderLib(){
 let bulk=null;
 $('#bulkStop').onclick=()=>{bulk?.ctl.abort();$('#bulkStat').textContent+='\n중지하는 중… (지금 화까지만 정리)'};
 $('#bulkGo').onclick=async()=>{
-  if(!novel)return;if(!S.apiKey){toast('설정 탭에서 API 키를 먼저 넣어 주세요');return}
+  if(!novel)return;if(!hasKey()){toast('설정 탭에서 API 키를 먼저 넣어 주세요');return}
   if(busy||ahead||hanRun){toast('다른 번역이 끝난 뒤 다시 눌러 주세요');return}
   const nv=novel,list=(await chaptersOf(nv.id)).filter(c=>!c.paras),refetch=$('#bulkRefetch').checked;
   if(!list.length)return;
@@ -299,13 +309,15 @@ $('#bulkGo').onclick=async()=>{
         catch(e){if(e.name==='AbortError')break;st.textContent=`${head}\n원문 페이지를 못 가져와 저장된 원문으로 번역합니다`}}
       try{
         const r=await translateText(nv,src,detectLang(src),(t,i,n)=>{st.textContent=`${head}\n번역 중 ${i}/${n}`},sig,m=>{st.textContent=`${head}\n${m}`},{prevTail:await prevTailOf(nv.id,c.no,c.prevUrl||extra.prevUrl)});
-        const saved={...c,...extra,src:r.src,ko:r.ko,paras:r.paras,updated:Date.now()};await put('chapters',saved);await put('novels',nv);ok++;
-        if(r.missing)fails.push(`${c.no}화: 문단 ${r.missing}개 누락 (읽기 화면에서 ⚠ 눌러 보충)`);
+        if(r.failed&&!r.done)throw new Error(r.failed);
+        const saved={...c,...extra,src:r.src,ko:r.ko,paras:r.paras,engine:mergeEngine({},r.run),updated:Date.now()};await put('chapters',saved);await put('novels',nv);ok++;
+        if(r.missing)fails.push(`${c.no}화: 문단 ${r.missing}개 누락 (읽기 화면에서 [빠진 문단 이어서 번역])`);
+        if(r.failed){fails.push('→ GPT·Gemini 모두 실패해서 멈췄어요. 잠시 뒤 다시 눌러 주세요');break}
         if(curCh?.id===c.id){curCh=saved;if(tab==='read')renderReader()}
       }catch(e){
         if(e.name==='AbortError')break;
         fails.push(`${c.no}화: ${e.message.split('\n')[0].slice(0,80)}`);
-        if(/한도|모든 모델|API 키|401|403|PERMISSION/i.test(e.message)){fails.push('→ 계속해도 같은 오류가 날 것 같아 멈췄어요. 원인을 해결한 뒤 다시 눌러 주세요');break}
+        if(e.allFailed||/모두 실패|한도|API 키|401|403|PERMISSION/i.test(e.message)){fails.push('→ 계속해도 같은 오류가 날 것 같아 멈췄어요. 원인을 해결한 뒤 다시 눌러 주세요');break}
       }
     }
   }finally{
@@ -331,7 +343,7 @@ function aheadUI(cs){const box=$('#aheadBox');if(ahead){box.classList.remove('hi
     :`읽는 중: ${a.cur.no}화${a.ready?` · 그 뒤로 ${a.ready}개 화는 이미 번역됨`:''} → ${a.last.no+1}화부터 번역합니다. 진행 중엔 화면을 켜 두세요.`}
 $('#aheadStop').onclick=()=>{ahead?.abort();$('#aheadStat').textContent+='\n중지하는 중… (지금 화까지만 마무리)'};
 $('#aheadGo').onclick=async()=>{
-  if(!novel)return;if(!S.apiKey){toast('설정 탭에서 API 키를 먼저 넣어 주세요');return}
+  if(!novel)return;if(!hasKey()){toast('설정 탭에서 API 키를 먼저 넣어 주세요');return}
   if(bulk||hanRun){toast('다른 일괄 작업이 끝난 뒤 다시 눌러 주세요');return}
   const N=+$('#aheadN').value,nv=novel,st=$('#aheadStat');st.textContent='시작하는 중…';
   ahead=new AbortController();const sig=ahead.signal;let done=0,lock=null;const notes=[];
@@ -343,7 +355,8 @@ $('#aheadGo').onclick=async()=>{
       if(!url){notes.push(`${a?.last.no??'?'}화 다음 링크가 없어 멈췄어요`);break}
       const head=`${done+1}/${N} · ${a.last.no+1}화`,t0=Date.now();st.textContent=`${head}\n준비 중…`;
       try{const r=await urlToChapter(url,{signal:sig,quiet:true,onStep:(i,m)=>{st.textContent=`${head} · ${Math.round((Date.now()-t0)/1000)}초\n${m}`}});
-        done++;if(r.missing||r.hanja)notes.push(`${r.ch.no}화: ${r.missing?`누락 ${r.missing}`:''}${r.missing&&r.hanja?' · ':''}${r.hanja?`한자 남음 ${r.hanja}`:''}`);
+        done++;if(r.failed){notes.push(`${r.ch.no}화: 번역이 중간에 멈춤 (빠진 문단 ${r.missing}개) — GPT·Gemini 모두 실패`);if(tab==='lib')renderLib();break}
+        if(r.missing||r.hanja)notes.push(`${r.ch.no}화: ${r.missing?`누락 ${r.missing}`:''}${r.missing&&r.hanja?' · ':''}${r.hanja?`한자 남음 ${r.hanja}`:''}`);
         if(tab==='lib')renderLib()}
       catch(e){if(e.name==='AbortError')break;notes.push(`${a.last.no+1}화: ${e.message.split('\n')[0].slice(0,90)}`);break}   // 실패하면 다음 화 주소를 알 수 없어 멈춤
     }
@@ -358,7 +371,7 @@ function hanParas(c){return c.paras?c.paras.map((t,i)=>t&&leftover(t)?i:-1).filt
 let hanRun=null;
 $('#hanStop').onclick=()=>{hanRun?.abort();$('#hanStat').textContent+='\n중지하는 중…'};
 $('#hanGo').onclick=async()=>{
-  if(!novel)return;if(!S.apiKey){toast('설정 탭에서 API 키를 먼저 넣어 주세요');return}
+  if(!novel)return;if(!hasKey()){toast('설정 탭에서 API 키를 먼저 넣어 주세요');return}
   if(busy||bulk||ahead){toast('다른 번역이 끝난 뒤 다시 눌러 주세요');return}
   const nv=novel,list=(await chaptersOf(nv.id)).filter(c=>hanParas(c).length),st=$('#hanStat');if(!list.length)return;
   hanRun=new AbortController();const sig=hanRun.signal;let fixed=0,left=0,lock=null;
@@ -369,7 +382,7 @@ $('#hanGo').onclick=async()=>{
       for(let n=0;n<idx.length;n++){if(sig.aborted)break outer;
         st.textContent=`${k+1}/${list.length} · ${c.no}화 · 문단 ${n+1}/${idx.length} 고치는 중…`;
         try{const t=await retranslatePara(c,idx[n],sig);c.paras[idx[n]]=t;if(leftover(t))left++;else fixed++}
-        catch(e){if(e.name==='AbortError')break outer;left++;if(/한도|모든 모델|API 키|401|403|PERMISSION/i.test(e.message)){st.textContent+='\n'+e.message.split('\n')[0];break outer}}
+        catch(e){if(e.name==='AbortError')break outer;left++;if(/모두 실패|한도|API 키|401|403|PERMISSION/i.test(e.message)){st.textContent+='\n'+e.message.split('\n')[0];break outer}}
       }
       c.ko=c.paras.filter(Boolean).join('\n\n');c.updated=Date.now();await put('chapters',c);if(curCh?.id===c.id){curCh=c;if(tab==='read')renderReader()}}
   }finally{
@@ -391,7 +404,10 @@ async function openCh(id,y=0){
 function renderReader(){const c=curCh;if(!c)return;
   $('#readInfo').textContent=`${novel?.title||''} · ${c.no}화`;$('#origBtn').classList.toggle('on',S.showOrig);
   let h=`<h2>${c.no}화 ${esc(c.title||'')}</h2>`;
+  if(c.engine?.models?.length)h+=`<div class="engine muted">번역: ${esc(c.engine.models.join(' → '))}${c.engine.switches?.length?`<br>전환 이유: ${c.engine.switches.map(esc).join(' / ')}`:''}</div>`;
   if(c.paras){const src=c.src.split('\n');
+    const miss=src.filter((o,i)=>!c.paras[i]&&!isTrivial(o)).length;
+    if(miss)h+=`<div class="card fillbox"><div>⚠ 번역이 빠진 문단 ${miss}개</div><button id="fillMiss" class="pri" style="margin-top:8px">빠진 문단 이어서 번역</button><div class="muted" id="fillStat" style="margin-top:6px"></div></div>`;
     if(S.showOrig)h+='<p class="muted" style="font-size:13px">문단마다 [다시 번역]·[고치기]로 손볼 수 있어요</p>';
     src.forEach((o,i)=>{const t=c.paras[i];
       if(S.showOrig)h+=`<p class="orig">${esc(o)}</p>`;
@@ -406,7 +422,22 @@ function renderReader(){const c=curCh;if(!c)return;
     ko.forEach((p,i)=>{if(S.showOrig&&src[i])h+=`<p class="orig">${esc(src[i])}</p>`;h+=`<p>${esc(p)}</p>`})}
   $('#reader').innerHTML=h}
 function markHan(t){return esc(t).replace(HAN_RE,c=>`<mark class="han">${c}</mark>`)}
+/* 저장된 화에서 빠진 문단만 이어서 번역 */
+let fillAbort=null;
+async function fillMissing(){const ch=curCh;if(!ch?.paras)return;
+  if(fillAbort){fillAbort.abort();return}
+  if(!hasKey()){toast('설정 탭에서 API 키를 먼저 넣어 주세요');return}
+  const nv=await get('novels',ch.novelId),b=$('#fillMiss'),st=$('#fillStat');fillAbort=new AbortController();
+  b.textContent='중지';const t0=Date.now();
+  try{const lines=ch.src.split('\n');
+    const r=await translateText(nv,ch.src,detectLang(ch.src),(t,i,n)=>{st.textContent=`번역 받는 중 (${i}/${n}) · ${Math.round((Date.now()-t0)/1000)}초`},fillAbort.signal,m=>{st.textContent=m},
+      {lines,keep:ch.paras,prevTail:await prevTailOf(ch.novelId,ch.no,ch.prevUrl)});
+    ch.paras=r.paras;ch.ko=r.ko;mergeEngine(ch,r.run);ch.updated=Date.now();await put('chapters',ch);await put('novels',nv);
+    fillAbort=null;if(curCh?.id===ch.id){const y=window.scrollY;renderReader();window.scrollTo(0,y)}
+    toast(r.failed?`일부만 번역했어요 (남은 문단 ${r.missing}개) — 잠시 뒤 다시 눌러 주세요`:'빠진 문단을 모두 번역했어요',5000)}
+  catch(e){fillAbort=null;if(curCh?.id===ch.id&&$('#fillMiss')){$('#fillMiss').textContent='빠진 문단 이어서 번역';$('#fillStat').textContent=e.name==='AbortError'?'중지했어요':'❌ '+e.message.split('\n').slice(0,3).join(' / ')}}}
 /* 문단 하나 다시 번역 / 직접 고치기 */
+$('#reader').addEventListener('click',e=>{if(e.target.id==='fillMiss')fillMissing()});
 $('#reader').addEventListener('click',async e=>{const b=e.target.closest('.pfix');if(!b||!curCh?.paras)return;
   const i=+b.dataset.i,ch=curCh;
   if(b.dataset.act==='ed'){const t=prompt('번역문 고치기',ch.paras[i]||'');if(t==null)return;ch.paras[i]=t.trim()}
@@ -463,136 +494,134 @@ function sysPrompt(lang,terms,memo=''){
 - 모든 번호를 다 쓴 뒤 새 줄에 정확히 ${MARK} 를 쓰고, 용어집에 없는 새 고유명사(인물·지명·조직·무공/스킬·아이템·칭호)를 JSON 배열로 출력한다. 형식: [{"src":"원문 표기","ko":"번역어(한글로만)","note":"분류(인물이면 성별·신분·관계도, 예: 인물·여·주인공의 언니)"}]. 없으면 [].
 ${memo.trim()?'\n작품 번역 메모(반드시 따를 것):\n'+memo.trim():''}
 ${terms.length?'\n용어집(원문 → 번역어 · 메모):\n'+terms.map(t=>`${t.src} → ${t.ko}${t.note?` · ${t.note}`:''}`).join('\n'):''}`}
-/* Google Gemini 호출 (스트리밍). messages는 [{role:'system'|'user',content}] 형태로 받는다 */
+/* ---------- 번역 API: GPT(OpenAI)와 Gemini(Google) ----------
+   먼저 쓸 API부터 차례로 시도하고, 실패했을 때만 다음 모델로 넘어간다 (동시에 두 곳에 보내지 않음).
+   넘어가는 경우: 20초 안에 응답이 시작되지 않음 · 503/429 등 API 오류 · 연결 끊김 · 빈 응답 · 번역 거절.
+   막힌 모델은 5분 동안 건너뛴다. messages는 [{role:'system'|'user',content}] 형태로 받는다 */
+const GPT_URL='https://api.openai.com/v1/chat/completions',GPT_DEFAULT='gpt-6-luna';
+const GEM_DEFAULT='gemini-4-hydrogen, gemini-3.8-flash, gemini-3.6-flash';
+const HEAD_MS=20000,IDLE_MS=45000,BLOCK_MS=5*60000;
 const SAFETY=['HARM_CATEGORY_HARASSMENT','HARM_CATEGORY_HATE_SPEECH','HARM_CATEGORY_SEXUALLY_EXPLICIT','HARM_CATEGORY_DANGEROUS_CONTENT'].map(category=>({category,threshold:'BLOCK_NONE'}));
-function thinkCfg(m,boost=0){if(!S.lowThink)return null;if(/gemini-(1|2\.0)/.test(m))return null;
+/* Gemini 생각(추론) 설정. 3.8 Flash는 처음부터 low. 다시 번역할 땐 조금 더 생각하게 함 */
+function thinkCfg(m,boost=0){if(/gemini-(1|2\.0)/.test(m))return null;
+  if(/3\.8-flash/.test(m))return{thinkingLevel:boost>1?'high':boost?'medium':'low'};
+  if(!S.lowThink)return null;
   if(/2\.5/.test(m))return{thinkingBudget:boost?(boost>1?2048:1024):(/pro/.test(m)?128:0)};
-  if(/gemini-(\d|flash|pro)/.test(m))return{thinkingLevel:boost?(boost>1?'high':'medium'):(/pro/.test(m)?'low':'minimal')};return null} // 다시 번역할 땐 생각을 조금 더 하게 함 // 모르는 값이면 자동으로 빼고 다시 요청
+  if(/gemini-(\d|flash|pro)/.test(m))return{thinkingLevel:boost?(boost>1?'high':'medium'):(/pro/.test(m)?'low':'minimal')};return null}
 /* 바깥 중지 신호 + 시간 제한을 합친 신호. arm(ms)로 제한 시간을 다시 건다 */
 function guard(outer){const c=new AbortController();let t=0;const g={signal:c.signal,timedOut:false,
   arm(ms){clearTimeout(t);t=setTimeout(()=>{g.timedOut=true;c.abort()},ms)},clear(){clearTimeout(t)}};
   if(outer){if(outer.aborted)c.abort();else outer.addEventListener('abort',()=>c.abort(),{once:true})}return g}
 const sleep=(ms,signal)=>new Promise((res,rej)=>{const t=setTimeout(res,ms);signal?.addEventListener('abort',()=>{clearTimeout(t);rej(new DOMException('중지','AbortError'))},{once:true})});
-/* Gemini 요청 한 번: 실패하면 Google이 준 이유(상태 코드·메시지)를 그대로 담아 던진다 */
+/* API가 돌려준 오류 (상태 코드·메시지) */
 class GemErr extends Error{constructor(status,msg,retryS){super(`API 오류 ${status}: ${msg}`);this.status=status;this.gmsg=msg;this.retryS=retryS}}
+/* 다음 모델로 넘어가야 하는 실패 (응답 없음·끊김·빈 응답·거절) */
+class SkipErr extends Error{constructor(why){super(why);this.skip=true}}
+const cleanM=m=>(m||'').trim().replace(/^models\//,'');
 const gUrl=(model,act)=>`${(S.apiBase||'https://generativelanguage.googleapis.com').replace(/\/$/,'')}/v1beta/models/${encodeURIComponent(model)}${act}`;
 async function gemFail(r){const t=await r.text();let msg=t.slice(0,300),retryS=0;
-  try{const e=JSON.parse(t).error;msg=e.message||msg;const ri=(e.details||[]).find(d=>/RetryInfo/.test(d['@type']));if(ri?.retryDelay)retryS=parseFloat(ri.retryDelay)}catch{}
+  try{const e=JSON.parse(t).error;msg=e.message||msg;if(e.code&&typeof e.code==='string')msg+=` (${e.code})`;const ri=(e.details||[]).find(d=>/RetryInfo/.test(d['@type']));if(ri?.retryDelay)retryS=parseFloat(ri.retryDelay)}catch{}
   return new GemErr(r.status,msg,retryS)}
-let noStream=false,lastFinish=''; // 이 기기에서 스트리밍 응답이 오지 않으면 일반 요청으로 전환
-async function gemOnce(model,body,{stream,signal,onDelta,headMs,onStart}){
-  const g=guard(signal);g.arm(headMs);let r;
-  try{r=await fetch(gUrl(model,stream?':streamGenerateContent?alt=sse':':generateContent'),{method:'POST',signal:g.signal,referrerPolicy:'strict-origin',
-    headers:{'Content-Type':'application/json','x-goog-api-key':S.apiKey},body:JSON.stringify(body)})}
-  catch(e){g.clear();if(g.timedOut){const x=new Error('timeout');x.timeout=true;throw x}
-    if(e.name==='AbortError')throw e;throw new Error('Google에 연결하지 못했습니다 ('+e.message+')')}
-  if(!r.ok){g.clear();throw await gemFail(r)}
-  onStart?.();
-  let all='',why='',fin='';
-  const take=j=>{if(j.promptFeedback?.blockReason)why='차단: '+j.promptFeedback.blockReason;
-    const c=j.candidates?.[0];if(c?.finishReason)lastFinish=fin=c.finishReason;if(c?.finishReason&&!/STOP|MAX_TOKENS/.test(c.finishReason))why='중단: '+c.finishReason;
-    const x=(c?.content?.parts||[]).filter(p=>!p.thought).map(p=>p.text||'').join('');if(x){all+=x;onDelta?.(all)}};
-  try{
-    if(!stream){g.arm(240000);take(await r.json())}
-    else{const rd=r.body.getReader(),dec=new TextDecoder();let buf='';
-      for(;;){g.arm(90000);const{done,value}=await rd.read();if(done)break;buf+=dec.decode(value,{stream:true});
-        const lines=buf.split('\n');buf=lines.pop();
-        for(const l of lines){const s=l.trim();if(s.startsWith('data:'))try{take(JSON.parse(s.slice(5)))}catch{}}}}
-  }catch(e){if(g.timedOut)throw new Error('Gemini 응답이 도중에 멈췄습니다. 다시 시도해 주세요');throw e}finally{g.clear()}
-  if(!all&&why)throw new Error(`Google이 응답을 막았습니다 (${why})`);
-  if(!all.trim())throw new Error('Gemini가 빈 응답을 보냈습니다'+(why?` (${why})`:''));
+const hasKey=()=>!!(S.gptKey||'').trim()||!!(S.apiKey||'').trim();
+const gemModels=()=>(S.gemModels||GEM_DEFAULT).split(/[,\s]+/).map(cleanM).filter(Boolean);
+/* 시도 순서: 먼저 쓸 API → 다른 API. 키가 없는 쪽은 뺌 */
+function targets(){const gpt=(S.gptKey||'').trim()?[{api:'gpt',model:(S.gptModel||GPT_DEFAULT).trim()}]:[];
+  const gem=(S.apiKey||'').trim()?gemModels().map(model=>({api:'gemini',model})):[];
+  return S.primary==='gemini'?[...gem,...gpt]:[...gpt,...gem]}
+const tKey=t=>t.api+':'+t.model;
+const blocked=new Map();   // 막힌 모델 → {until, why}
+const blockedNow=t=>{const b=blocked.get(tKey(t));return b&&b.until>Date.now()?b:null};
+/* 스트리밍(SSE) 읽기: 첫 글자가 HEAD_MS 안에 안 오면 실패, 이후 IDLE_MS 동안 아무것도 안 오면 끊김 */
+async function readSSE(r,g,pick,onDelta){
+  const rd=r.body.getReader(),dec=new TextDecoder();let buf='',all='',fin='',why='',started=false;
+  const take=j=>{const x=pick(j);if(x.why)why=x.why;if(x.finish)fin=x.finish;if(x.text){all+=x.text;if(!started){started=true;g.arm(IDLE_MS)}onDelta?.(all)}};
+  try{for(;;){const{done,value}=await rd.read();if(done)break;if(started)g.arm(IDLE_MS);buf+=dec.decode(value,{stream:true});
+      const lines=buf.split('\n');buf=lines.pop();
+      for(const l of lines){const s=l.trim();if(!s.startsWith('data:'))continue;const d=s.slice(5).trim();if(d==='[DONE]')continue;try{take(JSON.parse(d))}catch{}}}}
+  catch(e){if(g.timedOut)throw new SkipErr(started?'응답이 도중에 끊김':`${HEAD_MS/1000}초 안에 응답이 시작되지 않음`);if(e.name==='AbortError')throw e;throw new SkipErr('연결 끊김')}
+  finally{g.clear()}
+  if(why&&!all.trim())throw new SkipErr('번역 거절 ('+why+')');
+  if(!all.trim())throw new SkipErr('빈 응답'+(why?` (${why})`:''));
   const out=new String(all);out.finish=fin;return out}   // 문자열 + 끝난 이유(finish)
-/* 혼잡(503)·한도(429)·없는 모델(404)이면 다음 모델로 넘어간다 */
-/* 대체 모델: 내 키로 쓸 수 있는 모델 목록을 받아 Flash(Lite 제외) 최신 → 이전 버전 순으로 고른다 */
-const FALLBACKS=['gemini-flash-latest']; // 목록을 못 받을 때만 사용
-let stickyModel=null; // 이번 접속 동안 잘 되던 대체 모델
-const cleanM=m=>(m||'').trim().replace(/^models\//,'');
-const SKIP_RE=/(embedding|tts|image|audio|live|robotics|computer|native|aqa|learnlm|gemma|nano|veo|imagen|deep-research|customtools|vision)/i;
-function rankModels(names){
-  const info=n=>{const v=parseFloat((n.match(/^gemini-(\d+(?:\.\d+)?)/)||[])[1]);return{n,v,lite:/lite/.test(n),flash:/flash/.test(n),pre:/preview|exp/.test(n)?1:0}};
-  const xs=names.filter(n=>/^gemini-\d/.test(n)&&!SKIP_RE.test(n)).map(info).filter(x=>!isNaN(x.v)&&x.flash);
-  const sort=a=>a.sort((x,y)=>y.v-x.v||x.pre-y.pre||x.n.length-y.n.length);
-  return{lite:sort(xs.filter(x=>x.lite)).map(x=>x.n),flash:sort(xs.filter(x=>!x.lite)).map(x=>x.n)}}
+async function post(url,headers,body,signal,extra={}){const g=guard(signal);g.arm(HEAD_MS);let r;
+  try{r=await fetch(url,{method:'POST',signal:g.signal,headers:{'Content-Type':'application/json',...headers},body:JSON.stringify(body),...extra})}
+  catch(e){g.clear();if(g.timedOut)throw new SkipErr(`${HEAD_MS/1000}초 안에 응답이 시작되지 않음`);if(e.name==='AbortError')throw e;throw new SkipErr('연결 끊김')}
+  if(!r.ok){g.clear();throw await gemFail(r)}
+  return{r,g}}
+/* GPT 한 번: reasoning_effort는 none (모델이 지원 안 하면 low), 출력 한도 max_completion_tokens 16000 */
+async function gptOnce(model,sys,user,{signal,onDelta,boost=0}={}){
+  let effort=boost?(boost>1?'medium':'low'):(S.gptNoNone?.[model]?'low':'none');
+  for(;;){
+    const body={model,messages:[...(sys?[{role:'system',content:sys}]:[]),{role:'user',content:user}],stream:true,reasoning_effort:effort,max_completion_tokens:16000};
+    try{const{r,g}=await post(GPT_URL,{Authorization:'Bearer '+S.gptKey.trim()},body,signal);
+      return await readSSE(r,g,j=>{const c=j.choices?.[0];return{text:c?.delta?.content||'',
+        finish:c?.finish_reason==='length'?'MAX_TOKENS':c?.finish_reason||'',why:c?.delta?.refusal?'거절: '+c.delta.refusal.slice(0,60):c?.finish_reason==='content_filter'?'content_filter':''}},onDelta)}
+    catch(e){if(e instanceof GemErr&&e.status===400&&effort==='none'&&/reasoning/i.test(e.gmsg)){S.gptNoNone={...(S.gptNoNone||{}),[model]:1};saveS();effort='low';continue}throw e}}}
+/* Gemini 한 번 (스트리밍). 생각 설정을 모르는 모델이면 낮춰서 다시 */
+async function gemOnce(model,sys,user,{signal,onDelta,boost=0}={}){
+  let think=thinkCfg(model,boost);
+  for(;;){
+    const body={contents:[{role:'user',parts:[{text:user}]}],safetySettings:SAFETY,generationConfig:{temperature:0.8,maxOutputTokens:16384,...(think?{thinkingConfig:think}:{})}};
+    if(sys)body.systemInstruction={parts:[{text:sys}]};
+    try{const{r,g}=await post(gUrl(model,':streamGenerateContent?alt=sse'),{'x-goog-api-key':S.apiKey.trim()},body,signal,{referrerPolicy:'strict-origin'});
+      return await readSSE(r,g,j=>{const c=j.candidates?.[0],f=c?.finishReason||'';
+        return{text:(c?.content?.parts||[]).filter(p=>!p.thought).map(p=>p.text||'').join(''),finish:f,
+          why:j.promptFeedback?.blockReason?'차단: '+j.promptFeedback.blockReason:f&&!/STOP|MAX_TOKENS/.test(f)?'중단: '+f:''}},onDelta)}
+    catch(e){if(e instanceof GemErr&&e.status===400&&think&&/think/i.test(e.gmsg)){think=think.thinkingLevel==='minimal'?{thinkingLevel:'low'}:null;continue}throw e}}}
+const apiOnce=(t,...a)=>t.api==='gpt'?gptOnce(t.model,...a):gemOnce(t.model,...a);
+/* 번호 붙여 보냈는데 번호 없이 사과·거절 문장만 온 경우 */
+const REFUSE_RE=/(I'?m sorry|I can(?:no|')t (?:help|assist|comply)|unable to (?:help|assist|comply)|죄송하지만|도와드릴 수 없|번역(?:해 드릴|할) 수 없)/i;
+const errWhy=e=>e.skip?e.message:e instanceof GemErr?`${e.status} ${e.status===503?'혼잡':e.status===429?'한도 초과':''} ${e.gmsg.slice(0,80)}`.replace(/\s+/g,' ').trim():e.message;
+/* 번역 요청: opt.run(한 화의 기록)이 있으면 그 화에서 바뀐 모델을 끝까지 먼저 씀 */
+async function callDS(messages,onDelta,signal,onWait=()=>{},opt={}){
+  const all=targets();if(!all.length)throw new Error('설정 탭에서 OpenAI 또는 Google API 키를 먼저 넣어 주세요');
+  const sys=messages.filter(m=>m.role==='system').map(m=>m.content).join('\n\n');
+  const user=messages.filter(m=>m.role!=='system').map(m=>m.content).join('\n\n---\n번역할 원문:\n');
+  const run=opt.run;let order=all;
+  if(run?.pin){const i=all.findIndex(t=>tKey(t)===run.pin);if(i>0)order=[...all.slice(i),...all.slice(0,i)]}
+  const fails=[];
+  for(let k=0;k<order.length;k++){const t=order[k],b=blockedNow(t);
+    if(b){fails.push(`${t.model}: ${b.why} (5분간 건너뜀)`);continue}
+    onWait(`${t.model} 응답 기다리는 중…`+(fails.length?` (${fails[fails.length-1].split(':')[0]} 실패 → 전환)`:''));
+    try{const out=await apiOnce(t,sys,user,{signal,onDelta,boost:opt.boost});
+      if(opt.numbered&&!/^\s*[\[［【]\d+[\]］】]/m.test(out)&&REFUSE_RE.test(out)&&out.length<400)throw new SkipErr('번역 거절');
+      blocked.delete(tKey(t));
+      if(run){run.used.add(t.model);if(tKey(t)!==tKey(all[0])&&run.pin!==tKey(t)){run.pin=tKey(t)}
+        for(const f of fails)if(!run.switches.includes(f))run.switches.push(f)}
+      if(fails.length&&!run)toast(`${fails[0].split(':')[0]} 실패 → ${t.model}(으)로 번역했어요`,4000);
+      return out}
+    catch(e){if(e.name==='AbortError')throw e;
+      if(!e.skip&&!(e instanceof GemErr))throw e;
+      const why=errWhy(e);fails.push(`${t.model}: ${why}`);blocked.set(tKey(t),{until:Date.now()+BLOCK_MS,why});
+      if(order[k+1])onWait(`${t.model} 실패(${why.slice(0,40)}) → ${order[k+1].model}(으)로 전환`)}}
+  if(run)for(const f of fails)if(!run.switches.includes(f))run.switches.push(f);
+  const err=new Error('GPT·Gemini 모두 실패했습니다.\n'+fails.slice(-6).join('\n'));err.allFailed=true;throw err}
+/* 한 화의 번역 기록 (모델·전환 이유) */
+const newRun=()=>({pin:null,used:new Set(),switches:[]});
+function mergeEngine(ch,run){const e=ch.engine||{models:[],switches:[]};
+  for(const m of run.used)if(!e.models.includes(m))e.models.push(m);
+  for(const s of run.switches)if(!e.switches.includes(s))e.switches.push(s);
+  e.switches=e.switches.slice(-8);ch.engine=e;return e}
+
+/* 연결 테스트: API마다 따로, 짧은 문장을 실제로 번역해 봄 */
+async function testApi(t,log,signal){const t0=Date.now();
+  try{const out=await apiOnce(t,'',`"你好"를 한국어 한 단어로만 답해.`,{signal});blocked.delete(tKey(t));
+    log(`✓ ${t.model} — "${String(out).trim().slice(0,20)}" (${((Date.now()-t0)/1000).toFixed(1)}초)${t.api==='gpt'&&S.gptNoNone?.[t.model]?' · reasoning_effort low로 보냄(none 미지원)':''}`);return true}
+  catch(e){if(e.name==='AbortError')throw e;const why=errWhy(e);log(`✗ ${t.model} — ${why}`);const h=hint(why,t.api);if(h)log(h);return false}}
 async function fetchModelNames(signal){
   const out=[];let tok='';
-  for(let i=0;i<5;i++){const r=await fetch(`${(S.apiBase||'https://generativelanguage.googleapis.com').replace(/\/$/,'')}/v1beta/models?pageSize=1000${tok?'&pageToken='+encodeURIComponent(tok):''}`,{signal,referrerPolicy:'strict-origin',headers:{'x-goog-api-key':S.apiKey}});
+  for(let i=0;i<5;i++){const r=await fetch(`${(S.apiBase||'https://generativelanguage.googleapis.com').replace(/\/$/,'')}/v1beta/models?pageSize=1000${tok?'&pageToken='+encodeURIComponent(tok):''}`,{signal,referrerPolicy:'strict-origin',headers:{'x-goog-api-key':S.apiKey.trim()}});
     if(!r.ok)throw await gemFail(r);const j=await r.json();
     for(const m of j.models||[])if(m.supportedGenerationMethods?.includes('generateContent'))out.push(cleanM(m.name));
     if(!(tok=j.nextPageToken))break}
   return out}
-/* 목록은 하루 동안 저장해 두고 씀. 새 모델이 나오면 다음 날 자동 반영 */
-async function modelPool(force){
-  const c=S.modelCache;
-  if(!force&&c?.at&&Date.now()-c.at<864e5&&c.key===S.apiKey.slice(-6))return c;
-  try{const g=guard();g.arm(10000);const names=await fetchModelNames(g.signal);g.clear();
-    const r=rankModels(names);S.modelCache={at:Date.now(),key:S.apiKey.slice(-6),names,...r};saveS();return S.modelCache}
-  catch(e){console.warn('모델 목록 실패',e);return c||{lite:[],flash:[],names:[]}}}
-const mainModel=()=>{const m=cleanM(S.model);return!m||/lite/i.test(m)?'gemini-flash-latest':m};   // Lite는 쓰지 않음
-async function modelChain(){const main=mainModel();
-  let list=[main];
-  if(S.autoFallback){const p=await modelPool();
-    list=list.concat(p.flash.length?p.flash.slice(0,3):FALLBACKS)}
-  list=list.filter((m,i,a)=>m&&a.indexOf(m)===i);
-  if(stickyModel&&list.includes(stickyModel))list.splice(list.indexOf(stickyModel),1),list.unshift(stickyModel);return list}
-async function callDS(messages,onDelta,signal,onWait=()=>{},opt={}){
-  if(!S.apiKey)throw new Error('설정 탭에서 Google API 키를 먼저 입력하세요');
-  const sys=messages.filter(m=>m.role==='system').map(m=>m.content).join('\n\n');
-  const user=messages.filter(m=>m.role!=='system').map(m=>m.content).join('\n\n---\n번역할 원문:\n');
-  let chain=await modelChain();const fails=[];
-  for(let round=0;round<2;round++){            // 모든 모델이 혼잡하면 잠시 쉬고 한 바퀴 더
-    if(round){onWait('모든 모델이 혼잡합니다. 20초 뒤 한 번 더 시도합니다…');await sleep(20000,signal)}
-    for(const model of chain){
-      let think=thinkCfg(model,opt.boost);
-      for(let attempt=0;attempt<4;attempt++){
-        const body={contents:[{role:'user',parts:[{text:user}]}],safetySettings:SAFETY,generationConfig:{temperature:0.8,maxOutputTokens:16384,...(think?{thinkingConfig:think}:{})}};
-        if(sys)body.systemInstruction={parts:[{text:sys}]};
-        const stream=!noStream;
-        onWait(`${model} 응답 기다리는 중…`+(stream?'':' (일반 요청: 끝나면 한 번에 표시)'));
-        try{const out=await gemOnce(model,body,{stream,signal,onDelta,headMs:stream?30000:240000,onStart:()=>onWait(`${model} 번역 중…`)});
-          if(!opt.prefer&&model!==cleanM(S.model)&&stickyModel!==model){stickyModel=model;toast(`${cleanM(S.model)} 혼잡 → ${model}(으)로 번역했어요`,4000)}
-          return out}
-        catch(e){
-          if(e.name==='AbortError')throw e;
-          if(e.timeout&&stream){noStream=true;onWait('실시간 응답이 오지 않아 일반 요청으로 전환합니다…');continue}
-          if(e.timeout){fails.push(`${model}: 응답 없음`);break}
-          if(!(e instanceof GemErr))throw e;
-          if(e.status===400&&think&&/think/i.test(e.gmsg)){think=think.thinkingLevel==='minimal'?{thinkingLevel:'low'}:null;continue}   // 생각 설정을 모르는 모델
-          fails.push(`${model}: ${e.status} ${e.gmsg.slice(0,90)}`);
-          const hard=e.status===404||(e.status===429&&(/per.?day|PerDay|limit:\s*0\b/i.test(e.gmsg)||e.retryS>30));
-          if(!hard&&(e.status===429||e.status>=500)&&attempt<1){const w=Math.max(e.retryS||0,4);
-            onWait(`${model} ${e.status===503?'혼잡':e.status===429?'한도':'오류 '+e.status} — ${Math.round(w)}초 뒤 한 번 더`);await sleep(w*1000,signal);continue}
-          if(e.status===404||e.status===429||e.status>=500){onWait(`${model} 사용 불가(${e.status}) → 다음 모델로`);break}
-          throw new Error(`API 오류 ${e.status}: ${e.gmsg.slice(0,250)}`)}}}
-    if(!fails.some(f=>/ 503 | 500 | 502 | 504 /.test(' '+f+' ')))break}  // 혼잡이 아니면 다시 돌 필요 없음
-  throw new Error('모든 모델이 실패했습니다.\n'+[...new Set(fails)].slice(-6).join('\n'))}
-
-/* 연결 진단: ① 키·모델 확인 ② 모델별 일반 요청 ③ 실시간(스트리밍) 요청 */
-async function diagGemini(log,signal){
-  const step=async(name,ms,fn)=>{const t0=Date.now();const c=guard(signal);c.arm(ms);
-    try{const v=await fn(c.signal);log(`${name}: ✓ ${v} (${((Date.now()-t0)/1000).toFixed(1)}초)`);return true}
-    catch(e){const why=c.timedOut?`${ms/1000}초 동안 응답 없음`:e instanceof GemErr?`${e.status} ${e.gmsg}`:e.message;log(`${name}: ✗ ${why}`);if(e.name==='AbortError'&&!c.timedOut)throw e;return why}finally{c.clear()}};
-  const main=mainModel();
-  const a=await step(`① 키 확인 (${main})`,15000,async sig=>{const r=await fetch(gUrl(main,''),{signal:sig,referrerPolicy:'strict-origin',headers:{'x-goog-api-key':S.apiKey}});if(!r.ok)throw await gemFail(r);const j=await r.json();return j.displayName||j.name});
-  if(a!==true&&!/404/.test(a))return{ok:false,why:a};
-  const body=t=>({contents:[{role:'user',parts:[{text:'"你好"를 한국어 한 단어로만 답해.'}]}],safetySettings:SAFETY,generationConfig:{maxOutputTokens:256,...(t?{thinkingConfig:t}:{})}});
-  const once=async(model,stream,sig)=>{let think=thinkCfg(model);try{return(await gemOnce(model,body(think),{stream,signal:sig,headMs:120000})).trim().slice(0,30)}
-    catch(e){if(e instanceof GemErr&&e.status===400&&think&&/think/i.test(e.gmsg))return(await gemOnce(model,body(null),{stream,signal:sig,headMs:120000})).trim().slice(0,30);throw e}};
-  stickyModel=null;let good=null,why='';
-  const chain=await modelChain();log('시도 순서: '+chain.join(' → '));
-  for(const m of chain){const r=await step(`② ${m}`,45000,sig=>once(m,false,sig));if(r===true){good=m;break}why=r}
-  if(!good)return{ok:false,why};
-  if(good!==main){stickyModel=good;log(`→ ${main}은(는) 지금 쓸 수 없어 ${good}(으)로 자동 전환해 번역합니다`)}
-  const c=await step(`③ 실시간 요청`,30000,sig=>once(good,true,sig));
-  noStream=c!==true;
-  return{ok:true,stream:c===true,model:good}}
 async function loadModels(){
-  syncSet();const out=$('#gOut');if(!S.apiKey){out.textContent='❌ API 키 칸이 비어 있습니다';return}out.textContent='모델 목록 불러오는 중…';
+  syncSet();const out=$('#gOut');if(!S.apiKey){out.textContent='❌ Gemini API 키 칸이 비어 있습니다';return}out.textContent='모델 목록 불러오는 중…';
   try{const g=guard();g.arm(15000);const names=await fetchModelNames(g.signal);g.clear();
-    const r=rankModels(names);S.modelCache={at:Date.now(),key:S.apiKey.slice(-6),names,...r};saveS();stickyModel=null;
-    const ms=[...r.flash,...names.filter(n=>/^gemini-/.test(n)&&!SKIP_RE.test(n)&&!/lite/i.test(n)&&!r.flash.includes(n))];
-    $('#modelList').innerHTML=['gemini-flash-latest','gemini-pro-latest',...ms].filter((m,i,a)=>a.indexOf(m)===i).map(m=>`<option value="${esc(m)}">`).join('');
-    out.textContent=`✅ 모델 ${ms.length}개를 불러왔어요. 모델 칸을 누르면 고를 수 있습니다.\n가장 최신 Flash: ${r.flash[0]||'없음'}\n혼잡할 때 자동 전환 순서: ${(await modelChain()).join(' → ')}`}
-  catch(e){out.textContent='❌ 모델 목록 실패: '+(e.gmsg||e.message)+'\n'+hint(e.gmsg||e.message)}}
+    const gem=names.filter(n=>/^gemini-/.test(n)&&!/(embedding|tts|image|audio|live|robotics|computer|native|aqa|veo|imagen)/i.test(n));
+    const mine=gemModels();
+    out.textContent=`✅ 이 키로 쓸 수 있는 Gemini 모델 ${gem.length}개\n${mine.map(m=>`${gem.includes(m)?'✓':'✗ (목록에 없음)'} ${m}`).join('\n')}\n\n전체: ${gem.join(', ')}`}
+  catch(e){out.textContent='❌ 모델 목록 실패: '+(e.gmsg||e.message)+'\n'+hint(e.gmsg||e.message,'gemini')}}
 
 /* ---------- 번역 핵심 ---------- */
 function detectLang(t){if(/[぀-ヿ]/.test(t))return'일본어';if(/[一-鿿]/.test(t))return'중국어';if(/[a-zA-Z]/.test(t))return'영어';return'외국어'}
@@ -642,12 +671,13 @@ function parseNumbered(text){const out={};let last=null;
     if(m){last=+m[1];out[last]=(out[last]?out[last]+' ':'')+m[2].trim()}
     else if(last!=null&&line.trim())out[last]+=(out[last]?' ':'')+line.trim()}
   return out}
-async function translateText(nv,src,lang,onText,signal,onWait,{prevTail=[]}={}){
-  src=cleanSrc(src);
-  const paras=splitParas(src),ko=paras.map(p=>isTrivial(p)?p:''),gs=groupParas(paras);let added=0;
+async function translateText(nv,src,lang,onText,signal,onWait,{prevTail=[],lines=null,keep=null}={}){
+  // lines·keep: 저장된 화에서 빠진 문단만 이어서 번역할 때 (원문 줄과 기존 번역을 그대로 씀)
+  const paras=lines||splitParas(cleanSrc(src)),ko=paras.map((p,i)=>isTrivial(p)?p:(keep?.[i]||'')),gs=groupParas(paras);let added=0,failed='';
+  const run=newRun();
   const show=()=>ko.map((t,i)=>t||(isTrivial(paras[i])?paras[i]:'')).filter(Boolean).join('\n\n');
   const best={},bad={};   // best: 한자가 남았지만 가장 나은 번역 (끝내 못 고치면 빈칸 대신 이걸 씀), bad: 남았던 글자
-  const fin=new Set();    // 번역이 확정된 문단 (스트리밍 중인 덜 된 번역은 문맥으로 안 씀)
+  const fin=new Set(ko.map((t,i)=>t?i:-1).filter(i=>i>=0));    // 번역이 확정된 문단 (스트리밍 중인 덜 된 번역은 문맥으로 안 씀)
   const stop=new AbortController();const sig=stop.signal;
   if(signal){if(signal.aborted)stop.abort();else signal.addEventListener('abort',()=>stop.abort(),{once:true})}
   let doneG=0;
@@ -661,7 +691,7 @@ async function translateText(nv,src,lang,onText,signal,onWait,{prevTail=[]}={}){
     if(srcCtx)msgs.push({role:'user',content:'(바로 앞 문단들의 원문 — 흐름 참고용, 번역하지 말 것)\n'+srcCtx});
     const hint=hanHint([...new Set(idx.flatMap(i=>bad[i]||[]))]);if(hint)msgs.push({role:'user',content:hint});
     msgs.push({role:'user',content:idx.map(i=>`[${i+1}] ${paras[i]}`).join('\n')});
-    const raw=await callDS(msgs,t=>{const got=parseNumbered(t.split(MARK)[0]);for(const i of idx)if(got[i+1]&&!fin.has(i))ko[i]=got[i+1];onText(show(),doneG,gs.length)},sig,m=>onWait?.(m+label),{boost:retry});
+    const raw=await callDS(msgs,t=>{const got=parseNumbered(t.split(MARK)[0]);for(const i of idx)if(got[i+1]&&!fin.has(i))ko[i]=got[i+1];onText(show(),doneG,gs.length)},sig,m=>onWait?.(m+label),{boost:retry,run,numbered:true});
     const[body,tail]=raw.split(MARK);added+=addTerms(nv,tail);
     const got=parseNumbered(body);
     if(!Object.keys(got).length&&idx.length===1&&body.trim())got[idx[0]+1]=body.trim().replace(/\n+/g,' '); // 번호 없이 한 문단만 돌려준 경우
@@ -672,7 +702,7 @@ async function translateText(nv,src,lang,onText,signal,onWait,{prevTail=[]}={}){
     for(const i of idx)if(ko[i])fin.add(i);
     return idx.filter(i=>!ko[i]&&!isTrivial(paras[i]))}
   async function runGroup(g){
-    const idx=gs[g].filter(i=>!isTrivial(paras[i]));if(!idx.length){doneG++;return}
+    const idx=gs[g].filter(i=>!isTrivial(paras[i])&&!ko[i]);if(!idx.length){doneG++;return}
     let miss=await ask(idx,gs.length>1?` (${g+1}/${gs.length})`:'',[g+1,gs.length]);
     for(let r=0;r<3&&miss.length;r++){const hanN=miss.filter(i=>bad[i]).length;
       onWait?.(hanN===miss.length?`한자가 남은 문단 ${hanN}개 다시 번역 중…`:`빠지거나 덜 된 문단 ${miss.length}개 다시 번역 중…`);
@@ -680,28 +710,33 @@ async function translateText(nv,src,lang,onText,signal,onWait,{prevTail=[]}={}){
       let next=[];for(const part of parts)next=next.concat(await ask(part,hanN?' (한자 고치기)':' (누락 보충)',[g+1,gs.length],r+1));miss=next}
     doneG++;onText(show(),doneG,gs.length)}
   // 묶음을 2개씩 동시에 번역 (앞 묶음부터 순서대로 시작). 하나가 실패하면 나머지도 멈춤
-  let nextG=0;const worker=async()=>{while(nextG<gs.length&&!sig.aborted)await runGroup(nextG++)};
+  // 모든 모델이 실패하면 새 묶음은 시작하지 않고, 끝난 문단까지만 돌려줌 (빠진 문단은 나중에 이어서 번역)
+  let nextG=0;const worker=async()=>{while(nextG<gs.length&&!sig.aborted&&!failed){const g=nextG++;
+    try{await runGroup(g)}catch(e){if(e.name==='AbortError'||signal?.aborted)throw e;failed=failed||e.message}}};
   try{await Promise.all([worker(),worker()])}catch(e){stop.abort();throw e}
+  for(const i of ko.keys())if(!fin.has(i)&&!isTrivial(paras[i])&&!best[i])ko[i]='';   // 실패로 멈춘 묶음의 덜 받은 번역은 버림
   for(const i in best)if(!ko[i])ko[i]=best[i];   // 끝내 한자가 남으면 빈칸 대신 가장 나은 번역 (읽기 화면에 표시)
   onText(show(),gs.length,gs.length);
-  return{ko:show(),paras:ko,src:paras.join('\n'),added,missing:ko.filter((t,i)=>!t&&!isTrivial(paras[i])).length,hanja:ko.filter(t=>t&&leftover(t)).length}}
+  return{ko:show(),paras:ko,src:paras.join('\n'),added,missing:ko.filter((t,i)=>!t&&!isTrivial(paras[i])).length,hanja:ko.filter(t=>t&&leftover(t)).length,failed,run,done:ko.filter((t,i)=>t&&!isTrivial(paras[i])).length}}
 /* 문단 하나만 다시 번역 (읽기 화면) */
 async function retranslatePara(ch,i,signal){
   const nv=await get('novels',ch.novelId),paras=ch.src.split('\n'),ko=[...ch.paras];
   const lang=detectLang(ch.src),terms=nv.glossary.filter(g=>paras[i].includes(g.src));
   const tail=i<6?await prevTailOf(ch.novelId,ch.no,ch.prevUrl):[];
-  const ctx=prevCtx([...tail,...ko],tail.length+i);let bad=hanLeft(ko[i]),best=null;
+  const ctx=prevCtx([...tail,...ko],tail.length+i);let bad=hanLeft(ko[i]),best=null;const run=newRun();
+  try{
   for(let tr=0;tr<3;tr++){
     const msgs=[{role:'system',content:sysPrompt(lang,terms,nv.memo||'')}];
     if(ctx)msgs.push({role:'user',content:'(바로 앞 문단들의 번역 — 문맥·말투 참고용, 다시 번역하지 말 것)\n'+ctx});
     if(bad.length)msgs.push({role:'user',content:hanHint(bad)});
     msgs.push({role:'user',content:`[${i+1}] ${paras[i]}`});
-    const raw=await callDS(msgs,null,signal,undefined,{boost:tr||bad.length?Math.max(tr,1):0,prefer:tr>=2});const[body,tl]=raw.split(MARK);
+    const raw=await callDS(msgs,null,signal,undefined,{boost:tr||bad.length?Math.max(tr,1):0,run,numbered:true});const[body,tl]=raw.split(MARK);
     const got=fixQuotes(parseNumbered(body)[i+1]||body.trim().replace(/\n+/g,' '));
     if(addTerms(nv,tl))await put('novels',nv);
     if(!got)continue;const h=hanLeft(got);if(!h.length)return got;
     if(!best||h.length<=bad.length)best=got;bad=[...new Set([...bad,...h])]}
   if(best)return best;throw new Error('번역 결과가 비어 있습니다')}
+  finally{mergeEngine(ch,run)}}
 async function saveChapter(nv,data,match){
   const cs=await chaptersOf(nv.id);const ex=cs.find(match);
   const ch={...(ex||{}),...data,id:ex?.id||uid(),novelId:nv.id,updated:Date.now()};
@@ -783,11 +818,12 @@ function urlToChapter(url,{onText=()=>{},onStatus=()=>{},onStep=()=>{},signal,qu
     onStep(1,'소설 페이지 가져오는 중… (Cloudflare Worker)');const page=await fetchPage(url,signal);
     const{nv,no}=await resolveNovel(url,page);
     onStatus(nv,no,page);onStep(2,`본문 ${page.text.length.toLocaleString()}자 가져옴 · Gemini 응답 기다리는 중…`);
-    const{ko,paras,src,added,missing,hanja}=await translateText(nv,page.text,detectLang(page.text),(t,i,n)=>onText(t,i,n,nv,no,page),signal,m=>onStep(2,m),{prevTail:await prevTailOf(nv.id,no,page.prev)});
-    if(!quiet&&(missing||hanja))toast(`${missing?missing+'개 문단을 번역하지 못했어요. ':''}${hanja?'한자가 남은 문단 '+hanja+'개가 있어요. ':''}읽기 화면에서 ⚠ 표시를 눌러 다시 번역하세요`,5000);
+    const{ko,paras,src,added,missing,hanja,failed,run,done}=await translateText(nv,page.text,detectLang(page.text),(t,i,n)=>onText(t,i,n,nv,no,page),signal,m=>onStep(2,m),{prevTail:await prevTailOf(nv.id,no,page.prev)});
+    if(failed&&!done)throw new Error(failed);   // 한 문단도 못 했으면 저장하지 않음
+    if(!quiet&&!failed&&(missing||hanja))toast(`${missing?missing+'개 문단을 번역하지 못했어요. ':''}${hanja?'한자가 남은 문단 '+hanja+'개가 있어요. ':''}읽기 화면에서 ⚠ 표시를 눌러 다시 번역하세요`,5000);
     onStep(3,'저장 중…');
-    const ch=await saveChapter(nv,{no,title:page.title,src,ko,paras,srcUrl:url,nextUrl:page.next,prevUrl:page.prev},c=>c.srcUrl===url);
-    return{ch,nv,added,missing,hanja}})();
+    const ch=await saveChapter(nv,{no,title:page.title,src,ko,paras,srcUrl:url,nextUrl:page.next,prevUrl:page.prev,engine:mergeEngine({},run)},c=>c.srcUrl===url);
+    return{ch,nv,added,missing,hanja,failed}})();
   pending.set(url,p);p.finally(()=>pending.delete(url)).catch(()=>{});return p}
 
 /* 주소로 번역 — 화면 */
@@ -804,12 +840,13 @@ async function goUrl(url,{force=false}={}){
   const t0=Date.now();let step='시작하는 중…',raf=0,last='',got=false;
   const tick=setInterval(()=>{const sec=Math.round((Date.now()-t0)/1000);$('#liveTime')&&($('#liveTime').textContent=`${sec}초 경과`+(sec>40&&!got?' · 오래 걸리면 [중지] 후 다시 시도해 보세요':''))},1000);
   try{
-    const{ch,added}=await urlToChapter(url,{signal:liveAbort.signal,
+    const{ch,added,failed}=await urlToChapter(url,{signal:liveAbort.signal,
       onStep:(n,m)=>{step=m;if(!got)$('#liveS').textContent=`${n}/3 단계 · ${m}`},
       onStatus:(nv,no,page)=>{$('#liveT').textContent=`${no}화 ${page.title}`;$('#readInfo').textContent=nv.title},
       onText:(t,i,n,nv,no,page)=>{got=true;last=t;$('#liveS').textContent=`번역 받는 중${n>1?` (${i}/${n})`:''}`;
         if(!raf)raf=requestAnimationFrame(()=>{raf=0;const lv=$('#live');if(lv)lv.innerHTML=last.split(/\n+/).filter(s=>s.trim()).map(p=>`<p>${esc(p)}</p>`).join('')})}});
-    clearInterval(tick);busy=false;if(added)toast(`새 용어 ${added}개 자동 등록`);
+    clearInterval(tick);busy=false;
+    if(failed)toast('번역이 중간에 멈췄어요. 위쪽 [빠진 문단 이어서 번역]을 눌러 주세요',6000);else if(added)toast(`새 용어 ${added}개 자동 등록`);
     await openCh(ch.id);
   }catch(e){
     clearInterval(tick);const stopped=e.name==='AbortError';
@@ -823,7 +860,7 @@ async function goUrl(url,{force=false}={}){
 /* 다음 화 미리 번역 */
 let preBusy=false;
 async function prefetchNext(c){
-  if(!S.prefetch||preBusy||!c?.nextUrl||!S.workerUrl||!S.apiKey)return;
+  if(!S.prefetch||preBusy||!c?.nextUrl||!S.workerUrl||!hasKey())return;
   if((await getAll('chapters')).some(x=>x.srcUrl===c.nextUrl))return;
   preBusy=true;try{await urlToChapter(c.nextUrl);toast('다음 화 미리 번역 완료')}catch(e){console.warn('prefetch',e)}finally{preBusy=false}}
 
@@ -870,10 +907,11 @@ $('#goBtn').onclick=async()=>{
   const no=Number($('#chNo').value)||1,lang=S.srcLang==='자동 감지'?detectLang(src):S.srcLang;
   $('#goBtn').disabled=true;$('#stopBtn').disabled=false;$('#out').textContent='';pasteAbort=new AbortController();
   try{
-    const{ko,paras,src:cleanSrc,added}=await translateText(novel,src,lang,(t,i,n)=>{$('#prog').textContent=`번역 중… ${i}/${n}`;$('#out').textContent=t},pasteAbort.signal,null,{prevTail:await prevTailOf(novel.id,no)});
+    const{ko,paras,src:cleanSrc,added,failed,done,run}=await translateText(novel,src,lang,(t,i,n)=>{$('#prog').textContent=`번역 중… ${i}/${n}`;$('#out').textContent=t},pasteAbort.signal,null,{prevTail:await prevTailOf(novel.id,no)});
     const rid=retrId;
-    const ch=await saveChapter(novel,{no,title:$('#chTitle').value.trim(),src:cleanSrc,ko,paras},c=>rid?c.id===rid:c.no===no&&!c.srcUrl);
-    $('#prog').textContent=`완료 · 저장됨${added?` · 새 용어 ${added}개 등록`:''}`;
+    if(failed&&!done)throw new Error(failed);
+    const ch=await saveChapter(novel,{no,title:$('#chTitle').value.trim(),src:cleanSrc,ko,paras,engine:mergeEngine({},run)},c=>rid?c.id===rid:c.no===no&&!c.srcUrl);
+    $('#prog').textContent=failed?'⚠ 번역이 중간에 멈췄어요 (끝난 문단은 저장). 읽기 화면에서 [빠진 문단 이어서 번역]을 눌러 주세요':`완료 · 저장됨${added?` · 새 용어 ${added}개 등록`:''}`;
     $('#src').value='';$('#chTitle').value='';$('#chNo').value=no+1;retrId=null;
     toast('저장했습니다. [읽기]에서 볼 수 있어요');curCh=ch;
   }catch(e){$('#prog').textContent=e.name==='AbortError'?'중지됨':'오류: '+e.message+(e.message.includes('Failed to fetch')?' (인터넷 연결 또는 API 주소를 확인하세요)':'')}
@@ -916,40 +954,52 @@ async function renameTerm(i,to){const g=novel.glossary[i],from=g.ko;if(!to||to==
   if(curCh){curCh=await get('chapters',curCh.id)}toast(`${total}곳 수정 완료`);renderGlo()}
 
 /* ---------- 설정 ---------- */
-function syncSet(){for(const k of['apiKey','model','apiBase','workerUrl','workerToken']){const v=$('#'+k).value.trim();if(S[k]!==v){S[k]=v}}if(!S.apiBase)S.apiBase='https://generativelanguage.googleapis.com';saveS()}
+function syncSet(){S.primary=$('#primary').value;blocked.clear();for(const k of['apiKey','gptKey','gptModel','gemModels','apiBase','workerUrl','workerToken']){const v=$('#'+k).value.trim();if(S[k]!==v){S[k]=v}}if(!S.apiBase)S.apiBase='https://generativelanguage.googleapis.com';if(!S.gptModel)S.gptModel=GPT_DEFAULT;if(!S.gemModels)S.gemModels=GEM_DEFAULT;saveS()}
 function bindSet(){
-  for(const k of['apiKey','model','apiBase','workerUrl','workerToken','ff']){const e=$('#'+k);e.value=S[k];e.onchange=()=>{S[k]=e.value.trim();saveS();applyLook()}}
+  $('#primary').value=S.primary;$('#primary').onchange=e=>{S.primary=e.target.value;saveS();blocked.clear()};
+  for(const k of['apiKey','gptKey','gptModel','gemModels','apiBase','workerUrl','workerToken','ff']){const e=$('#'+k);e.value=S[k];e.onchange=()=>{S[k]=e.value.trim();saveS();applyLook();if(/Key|Model|apiBase/.test(k))blocked.clear()}}   // 키·모델을 고치면 막힘 기록을 지움
   for(const k of['fs','lh']){const e=$('#'+k);e.value=S[k];e.oninput=()=>{S[k]=+e.value;saveS();applyLook()}}
   $$('#themes button').forEach(b=>b.onclick=()=>{S.theme=b.dataset.th;saveS();applyLook()});
-  $('#autoFallback').checked=S.autoFallback;$('#autoFallback').onchange=e=>{S.autoFallback=e.target.checked;stickyModel=null;saveS()};$('#lowThink').checked=S.lowThink;$('#lowThink').onchange=e=>{S.lowThink=e.target.checked;saveS()};$('#modelsBtn').onclick=loadModels;
+  $('#lowThink').checked=S.lowThink;$('#lowThink').onchange=e=>{S.lowThink=e.target.checked;saveS()};$('#modelsBtn').onclick=loadModels;
   $('#prefetch').checked=S.prefetch;$('#prefetch').onchange=e=>{S.prefetch=e.target.checked;saveS()};
   const bm=`javascript:location.href='${location.origin+location.pathname}?url='+encodeURIComponent(location.href)`;$('#bmk').value=bm;$('#bmkLink').href=bm;
   $('#lastBk').textContent=S.lastBackup?'마지막 백업: '+new Date(S.lastBackup).toLocaleString():'아직 백업한 적이 없습니다.';
 }
-function hint(m){
+function hint(m,api){
+  if(api==='gpt'){
+    if(/401|invalid_api_key|Incorrect API key/i.test(m))return'→ OpenAI 키가 틀렸습니다. platform.openai.com에서 키를 다시 복사해 붙여넣으세요';
+    if(/insufficient_quota|billing/i.test(m))return'→ OpenAI 잔액·한도가 부족합니다. Billing에서 충전 상태를 확인하세요';
+    if(/model_not_found|does not exist|404/i.test(m))return'→ GPT 모델 이름을 확인하세요 (키로 쓸 수 있는 모델이어야 해요)';
+    if(/verif|organization must be verified/i.test(m))return'→ 이 모델은 스트리밍을 쓰려면 OpenAI 조직 인증이 필요합니다 (Settings → Organization → Verify)';
+    if(/429/.test(m))return'→ 요청 한도 초과입니다. 잠시 뒤 다시 시도하세요';
+    if(/연결 끊김|Failed to fetch/i.test(m))return'→ OpenAI에 연결하지 못했습니다. 인터넷 연결을 확인하세요. 광고 차단 앱·보안 DNS가 api.openai.com 을 막고 있을 수도 있어요';
+    return''}
   if(/API_KEY_INVALID|API key not valid/i.test(m))return'→ API 키가 틀렸습니다. AI Studio에서 키를 다시 복사해 붙여넣으세요 (앞뒤 공백 주의)';
   if(/REFERRER|referer/i.test(m))return'→ 키에 웹사이트 제한이 걸려 있는데 이 주소가 허용 목록에 없습니다. Google Cloud 콘솔에서 '+location.origin+'/* 를 추가하세요';
-  if(/not found|is not supported|404/i.test(m))return'→ 모델 이름이 잘못됐습니다. [모델 목록 불러오기] 후 목록에서 고르세요';
+  if(/not found|is not supported|404/i.test(m))return'→ 모델 이름이 잘못됐거나 이 키로 쓸 수 없습니다. [Gemini 모델 목록]에서 확인하세요';
   if(/location|region|not available in your country/i.test(m))return'→ 이 지역에서 Gemini API를 쓸 수 없다는 응답입니다';
-  if(/503|high demand|overloaded|UNAVAILABLE/i.test(m))return'→ Google 서버가 혼잡합니다(내 설정 문제 아님). "다른 모델로 자동 전환"을 켜 두거나 모델을 gemini-flash-latest 로 바꿔 보세요';
-  if(/limit:\s*0\b/i.test(m))return'→ 이 모델은 무료 등급에서 쓸 수 없습니다(한도 0). [모델 목록 불러오기]로 다른 Flash 모델을 골라 보거나, AI Studio에서 결제를 연결하세요';
+  if(/503|high demand|overloaded|UNAVAILABLE|혼잡/i.test(m))return'→ Google 서버가 혼잡합니다(내 설정 문제 아님). 번역할 땐 자동으로 다른 모델로 넘어가요';
+  if(/limit:\s*0\b/i.test(m))return'→ 이 모델은 무료 등급에서 쓸 수 없습니다(한도 0). AI Studio에서 결제를 연결하세요';
   if(/429|quota|exhausted/i.test(m))return'→ 사용 한도 초과입니다. 잠시 뒤 다시 시도하거나 결제를 연결하세요';
   if(/403|PERMISSION/i.test(m))return'→ 키에 Generative Language API 사용 권한이 없습니다. AI Studio에서 새 키를 만들어 보세요';
-  if(/Failed to fetch|연결하지 못했습니다/i.test(m))return'→ Google에 연결하지 못했습니다. 인터넷 연결과 API 주소(https://generativelanguage.googleapis.com)를 확인하세요';
+  if(/Failed to fetch|연결 끊김|연결하지 못했습니다/i.test(m))return'→ Google에 연결하지 못했습니다. 인터넷 연결과 API 주소(https://generativelanguage.googleapis.com)를 확인하세요';
   return''}
 $('#testBtn').onclick=async()=>{
-  syncSet();stickyModel=null;const out=$('#gOut'),btn=$('#testBtn');out.textContent='';
-  if(!S.apiKey){out.textContent='❌ API 키 칸이 비어 있습니다. AI Studio에서 발급한 키(AIza…)를 넣어 주세요';return}
-  btn.disabled=true;const log=m=>{out.textContent+=m+'\n'};
-  const wait=document.createElement('div');out.after(wait);const t0=Date.now();const tick=setInterval(()=>wait.textContent=`확인 중… ${Math.round((Date.now()-t0)/1000)}초`,500);
-  try{const r=await diagGemini(log);
-    if(r.ok){log(`✅ 연결 성공 — 번역 모델: ${r.model}`);log(r.stream?'실시간 번역 표시 사용':'이 기기에선 실시간 표시가 안 돼서 "일반 요청"으로 번역합니다 (한 덩어리씩 끝나면 표시)');toast('Gemini 연결 성공')}
-    else{const h=hint(r.why);log('❌ '+(h||'위 ✗ 줄의 내용을 캡처해서 알려 주세요'));if(/응답 없음/.test(r.why))log('→ 응답이 아예 없을 때: 모델을 gemini-flash-latest 로 바꿔 다시 테스트해 보거나, 와이파이↔데이터를 바꿔 보세요. 광고 차단 앱·보안 DNS가 googleapis.com 을 막고 있을 수도 있어요')}}
-  catch(e){log('❌ '+e.message)}
-  finally{clearInterval(tick);wait.remove();btn.disabled=false}};
+  syncSet();const btn=$('#testBtn');btn.disabled=true;
+  const run=async(api,out,key,list)=>{out.textContent='';const log=m=>{out.textContent+=m+'\n'};
+    if(!key){log('키가 비어 있어 쓰지 않아요');return null}
+    const t0=Date.now();let ok=0;out.textContent='확인 중…\n';
+    try{for(const t of list){if(await testApi(t,m=>{out.textContent=out.textContent.replace('확인 중…\n','');log(m)}))ok++}}catch(e){log('❌ '+e.message)}
+    log(ok?`✅ ${ok}/${list.length}개 모델 연결됨 (${((Date.now()-t0)/1000).toFixed(1)}초)`:'❌ 연결된 모델이 없어요');return ok};
+  try{
+    const g=await run('gpt',$('#gptOut'),(S.gptKey||'').trim(),[{api:'gpt',model:(S.gptModel||GPT_DEFAULT).trim()}]);
+    const m=await run('gemini',$('#gOut'),(S.apiKey||'').trim(),gemModels().map(model=>({api:'gemini',model})));
+    const first=targets().find(t=>!blockedNow(t));
+    if(g||m)toast(`번역은 ${first?first.model:'(없음)'}부터 시도해요`,3500);else toast('연결된 API가 없어요. 결과 칸의 안내를 확인하세요',4000)}
+  finally{btn.disabled=false}};
 
 /* ---------- 백업 ---------- */
-$('#expBtn').onclick=async()=>{const{apiKey,workerToken,...set}=S;
+$('#expBtn').onclick=async()=>{const{apiKey,gptKey,workerToken,...set}=S;
   const data={app:'novel-tr',ver:1,at:new Date().toISOString(),settings:set,novels:await getAll('novels'),chapters:await getAll('chapters')};
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));
   a.download=`번역기백업_${new Date().toISOString().slice(0,10)}.json`;a.click();S.lastBackup=Date.now();saveS();bindSet()};
@@ -957,7 +1007,7 @@ $('#impBtn').onclick=()=>$('#impFile').click();
 $('#impFile').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const d=JSON.parse(await f.text());if(d.app!=='novel-tr')throw new Error('형식이 다릅니다');
   if(!confirm(`작품 ${d.novels.length}개, 화 ${d.chapters.length}개를 불러옵니다. 같은 항목은 덮어씁니다.`))return;
   for(const n of d.novels)await put('novels',n);for(const c of d.chapters)await put('chapters',c);
-  Object.assign(S,d.settings,{apiKey:S.apiKey,workerToken:S.workerToken});saveS();applyLook();bindSet();await loadNovel(S.novel);toast('복원 완료')}catch(err){toast('불러오기 실패: '+err.message,4000)}e.target.value=''};
+  Object.assign(S,d.settings,{apiKey:S.apiKey,gptKey:S.gptKey,workerToken:S.workerToken});saveS();applyLook();bindSet();await loadNovel(S.novel);toast('복원 완료')}catch(err){toast('불러오기 실패: '+err.message,4000)}e.target.value=''};
 
 /* ---------- 앱 설치 (PWA) ---------- */
 let instEvt=null;
@@ -984,7 +1034,7 @@ async function tidyGlossaries(){let fixed=0,dropped=0;
     if(ch){n.glossary=keep;await put('novels',n)}}
   if(fixed||dropped)setTimeout(()=>toast(`용어집 정리: 괄호 속 한자 ${fixed}개 지움${dropped?` · 한자가 남은 용어 ${dropped}개 삭제`:''}`,5000),1500)}
 (async()=>{await openDB();navigator.storage?.persist?.();await tidyGlossaries();await loadNovel(S.novel);applyLook();bindSet();
-  if(!S.apiKey)toast('설정 탭에서 Google API 키를 입력하세요',4000);
+  if(!hasKey())toast('설정 탭에서 번역 API 키(OpenAI 또는 Google)를 입력하세요',4000);
   if(S.lastBackup&&Date.now()-S.lastBackup>7*864e5)setTimeout(()=>toast('백업한 지 일주일이 넘었어요 (설정 → 백업)',4000),4500);
   const qp=new URLSearchParams(location.search),qu=qp.get('url')||((qp.get('text')||'')+' '+(qp.get('title')||'')).match(/https?:\/\/\S+/)?.[0];
   if(qu){history.replaceState(null,'',location.pathname);$('#srcUrl').value=qu;goUrl(qu)}else show(novel?.last?'lib':'tr')})();
