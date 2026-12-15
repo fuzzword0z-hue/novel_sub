@@ -252,40 +252,79 @@ function guard(outer){const c=new AbortController();let t=0;const g={signal:c.si
   arm(ms){clearTimeout(t);t=setTimeout(()=>{g.timedOut=true;c.abort()},ms)},clear(){clearTimeout(t)}};
   if(outer){if(outer.aborted)c.abort();else outer.addEventListener('abort',()=>c.abort(),{once:true})}return g}
 const sleep=(ms,signal)=>new Promise((res,rej)=>{const t=setTimeout(res,ms);signal?.addEventListener('abort',()=>{clearTimeout(t);rej(new DOMException('중지','AbortError'))},{once:true})});
+/* Gemini 요청 한 번: 실패하면 Google이 준 이유(상태 코드·메시지)를 그대로 담아 던진다 */
+class GemErr extends Error{constructor(status,msg,retryS){super(`API 오류 ${status}: ${msg}`);this.status=status;this.gmsg=msg;this.retryS=retryS}}
+const gUrl=(model,act)=>`${(S.apiBase||'https://generativelanguage.googleapis.com').replace(/\/$/,'')}/v1beta/models/${encodeURIComponent(model)}${act}`;
+async function gemFail(r){const t=await r.text();let msg=t.slice(0,300),retryS=0;
+  try{const e=JSON.parse(t).error;msg=e.message||msg;const ri=(e.details||[]).find(d=>/RetryInfo/.test(d['@type']));if(ri?.retryDelay)retryS=parseFloat(ri.retryDelay)}catch{}
+  return new GemErr(r.status,msg,retryS)}
+let noStream=false; // 이 기기에서 스트리밍 응답이 오지 않으면 일반 요청으로 전환
+async function gemOnce(model,body,{stream,signal,onDelta,headMs,onStart}){
+  const g=guard(signal);g.arm(headMs);let r;
+  try{r=await fetch(gUrl(model,stream?':streamGenerateContent?alt=sse':':generateContent'),{method:'POST',signal:g.signal,referrerPolicy:'strict-origin',
+    headers:{'Content-Type':'application/json','x-goog-api-key':S.apiKey},body:JSON.stringify(body)})}
+  catch(e){g.clear();if(g.timedOut){const x=new Error('timeout');x.timeout=true;throw x}
+    if(e.name==='AbortError')throw e;throw new Error('Google에 연결하지 못했습니다 ('+e.message+')')}
+  if(!r.ok){g.clear();throw await gemFail(r)}
+  onStart?.();
+  let all='',why='';
+  const take=j=>{if(j.promptFeedback?.blockReason)why='차단: '+j.promptFeedback.blockReason;
+    const c=j.candidates?.[0];if(c?.finishReason&&!/STOP|MAX_TOKENS/.test(c.finishReason))why='중단: '+c.finishReason;
+    const x=(c?.content?.parts||[]).filter(p=>!p.thought).map(p=>p.text||'').join('');if(x){all+=x;onDelta?.(all)}};
+  try{
+    if(!stream){g.arm(240000);take(await r.json())}
+    else{const rd=r.body.getReader(),dec=new TextDecoder();let buf='';
+      for(;;){g.arm(90000);const{done,value}=await rd.read();if(done)break;buf+=dec.decode(value,{stream:true});
+        const lines=buf.split('\n');buf=lines.pop();
+        for(const l of lines){const s=l.trim();if(s.startsWith('data:'))try{take(JSON.parse(s.slice(5)))}catch{}}}}
+  }catch(e){if(g.timedOut)throw new Error('Gemini 응답이 도중에 멈췄습니다. 다시 시도해 주세요');throw e}finally{g.clear()}
+  if(!all&&why)throw new Error(`Google이 응답을 막았습니다 (${why})`);
+  if(!all.trim())throw new Error('Gemini가 빈 응답을 보냈습니다'+(why?` (${why})`:''));
+  return all}
 async function callDS(messages,onDelta,signal,onWait=()=>{}){
   if(!S.apiKey)throw new Error('설정 탭에서 Google API 키를 먼저 입력하세요');
   const sys=messages.filter(m=>m.role==='system').map(m=>m.content).join('\n\n');
   const user=messages.filter(m=>m.role!=='system').map(m=>m.content).join('\n\n---\n번역할 원문:\n');
-  const model=(S.model||'gemini-flash-latest').replace(/^models\//,'');
-  let think=thinkCfg(model);
-  for(let attempt=0;;attempt++){
+  const model=(S.model||'gemini-flash-latest').trim().replace(/^models\//,'');
+  let think=thinkCfg(model),last='';
+  for(let attempt=0;attempt<6;attempt++){
     const body={contents:[{role:'user',parts:[{text:user}]}],safetySettings:SAFETY,generationConfig:{temperature:0.8,maxOutputTokens:16384,...(think?{thinkingConfig:think}:{})}};
     if(sys)body.systemInstruction={parts:[{text:sys}]};
-    const g=guard(signal);g.arm(120000);let r;
-    onWait(attempt?`Gemini 다시 요청 중… (${attempt+1}번째)`:'Gemini 응답 기다리는 중…');
-    try{r=await fetch(`${S.apiBase.replace(/\/$/,'')}/v1beta/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`,{method:'POST',signal:g.signal,referrerPolicy:'strict-origin',
-      headers:{'Content-Type':'application/json','x-goog-api-key':S.apiKey},body:JSON.stringify(body)})}
-    catch(e){g.clear();if(g.timedOut)throw new Error('Gemini가 2분 동안 응답하지 않았습니다. 잠시 뒤 다시 시도하거나 다른 모델을 골라 보세요');
-      if(e.name!=='AbortError')throw new Error('Gemini에 연결하지 못했습니다 ('+e.message+') — 인터넷 연결이나 API 주소를 확인하세요');throw e}
-    if(!r.ok){const t=await r.text();g.clear();
-      if(r.status===400&&think&&/think/i.test(t)){think=null;continue}           // 이 모델이 생각 설정을 모르면 빼고 다시
-      if((r.status===429||r.status>=500)&&attempt<3){const w=5*2**attempt;onWait(r.status===429?`무료 사용 한도에 걸려 ${w}초 기다렸다 다시 시도합니다…`:`Google 서버 일시 오류(${r.status}) — ${w}초 뒤 다시 시도합니다…`);await sleep(w*1000,signal);continue} // 무료 한도·일시 오류: 기다렸다 재시도
-      let msg=t;try{msg=JSON.parse(t).error.message}catch{}
-      throw new Error(`API 오류 ${r.status}: ${msg.slice(0,200)}${r.status===429?' (무료 사용 한도 초과일 수 있어요)':''}`)}
-    const rd=r.body.getReader(),dec=new TextDecoder();let buf='',all='',why='';
-    onWait('Gemini가 번역을 시작했습니다…');
-    for(;;){let x;g.arm(90000);
-      try{x=await rd.read()}catch(e){g.clear();if(g.timedOut)throw new Error('번역 도중 Gemini 응답이 90초 동안 멈췄습니다. 다시 시도해 주세요');throw e}
-      const{done,value}=x;if(done)break;buf+=dec.decode(value,{stream:true});
-      const lines=buf.split('\n');buf=lines.pop();
-      for(const l of lines){const s=l.trim();if(!s.startsWith('data:'))continue;
-        try{const j=JSON.parse(s.slice(5));if(j.promptFeedback?.blockReason)why='차단: '+j.promptFeedback.blockReason;
-          const c=j.candidates?.[0];if(c?.finishReason&&!/STOP|MAX_TOKENS/.test(c.finishReason))why='중단: '+c.finishReason;
-          const x=(c?.content?.parts||[]).filter(p=>!p.thought).map(p=>p.text||'').join('');if(x){all+=x;onDelta?.(all)}}catch{}}}
-    g.clear();
-    if(!all&&why)throw new Error(`Google이 응답을 막았습니다 (${why})`);
-    if(!all.trim())throw new Error('Gemini가 빈 응답을 보냈습니다. 다시 시도해 주세요');
-    return all}}
+    const stream=!noStream;
+    onWait((attempt?`다시 요청 중 (${attempt+1}번째)… `:'')+(stream?'Gemini 응답 기다리는 중…':'Gemini 응답 기다리는 중… (일반 요청: 다 끝나면 한 번에 표시)'));
+    try{return await gemOnce(model,body,{stream,signal,onDelta,headMs:stream?30000:240000,onStart:()=>onWait('Gemini가 번역을 시작했습니다…')})}
+    catch(e){
+      if(e.name==='AbortError')throw e;
+      if(e.timeout&&stream){noStream=true;last='실시간(스트리밍) 응답이 30초 동안 오지 않음 → 일반 요청으로 전환';onWait(last);continue}
+      if(e.timeout)throw new Error('Gemini가 4분 동안 응답하지 않았습니다. 모델을 gemini-flash-lite-latest 로 바꿔 보세요');
+      if(!(e instanceof GemErr))throw e;
+      last=`${e.status} ${e.gmsg.slice(0,140)}`;
+      if(e.status===400&&think&&/think/i.test(e.gmsg)){think=null;continue}       // 이 모델이 생각 설정을 모르면 빼고 다시
+      const daily=/per.?day|PerDay|limit:\s*0\b/i.test(e.gmsg);
+      if(e.status===429&&(daily||e.retryS>60))throw new Error(`사용 한도 초과 — ${e.gmsg.slice(0,200)}`);
+      if((e.status===429||e.status>=500)&&attempt<3){const w=Math.max(e.retryS||0,5*2**attempt);
+        onWait(`Google 응답 ${e.status}${e.status===429?'(한도)':e.status===503?'(서버 혼잡)':''}: ${e.gmsg.slice(0,80)} — ${Math.round(w)}초 뒤 다시 시도`);await sleep(w*1000,signal);continue}
+      throw new Error(`API 오류 ${e.status}: ${e.gmsg.slice(0,250)}`)}}
+  throw new Error('여러 번 시도했지만 실패했습니다. 마지막 응답: '+last)}
+
+/* 연결 진단: ① 키·모델 확인 ② 일반 요청 ③ 실시간(스트리밍) 요청 */
+async function diagGemini(log,signal){
+  const model=(S.model||'gemini-flash-latest').trim().replace(/^models\//,'');
+  const step=async(name,ms,fn)=>{const t0=Date.now();const c=guard(signal);c.arm(ms);
+    try{const v=await fn(c.signal);log(`${name}: ✓ ${v} (${((Date.now()-t0)/1000).toFixed(1)}초)`);return true}
+    catch(e){const why=c.timedOut?`${ms/1000}초 동안 응답 없음`:e instanceof GemErr?`${e.status} ${e.gmsg}`:e.message;log(`${name}: ✗ ${why}`);if(e.name==='AbortError'&&!c.timedOut)throw e;return why}finally{c.clear()}};
+  log(`모델: ${model}`);
+  const a=await step('① 키·모델 확인',15000,async sig=>{const r=await fetch(gUrl(model,''),{signal:sig,referrerPolicy:'strict-origin',headers:{'x-goog-api-key':S.apiKey}});if(!r.ok)throw await gemFail(r);const j=await r.json();return j.displayName||j.name});
+  if(a!==true)return{ok:false,why:a};
+  const body=t=>({contents:[{role:'user',parts:[{text:'"你好"를 한국어 한 단어로만 답해.'}]}],safetySettings:SAFETY,generationConfig:{maxOutputTokens:256,...(t?{thinkingConfig:t}:{})}});
+  let think=thinkCfg(model);
+  const once=async(stream,sig)=>{try{return(await gemOnce(model,body(think),{stream,signal:sig,headMs:120000})).trim().slice(0,30)}
+    catch(e){if(e instanceof GemErr&&e.status===400&&think&&/think/i.test(e.gmsg)){think=null;return(await gemOnce(model,body(null),{stream,signal:sig,headMs:120000})).trim().slice(0,30)}throw e}};
+  const b=await step('② 일반 요청',45000,sig=>once(false,sig));
+  if(b!==true)return{ok:false,why:b};
+  const c=await step('③ 실시간 요청',30000,sig=>once(true,sig));
+  noStream=c!==true;
+  return{ok:true,stream:c===true}}
 async function loadModels(){
   syncSet();const out=$('#gOut');if(!S.apiKey){out.textContent='❌ API 키 칸이 비어 있습니다';return}out.textContent='모델 목록 불러오는 중…';
   try{const r=await fetch(`${S.apiBase.replace(/\/$/,'')}/v1beta/models?pageSize=200`,{referrerPolicy:'strict-origin',headers:{'x-goog-api-key':S.apiKey}});const j=await r.json();
@@ -538,25 +577,21 @@ function hint(m){
   if(/REFERRER|referer/i.test(m))return'→ 키에 웹사이트 제한이 걸려 있는데 이 주소가 허용 목록에 없습니다. Google Cloud 콘솔에서 '+location.origin+'/* 를 추가하세요';
   if(/not found|is not supported|404/i.test(m))return'→ 모델 이름이 잘못됐습니다. [모델 목록 불러오기] 후 목록에서 고르세요';
   if(/location|region|not available in your country/i.test(m))return'→ 이 지역에서 Gemini API를 쓸 수 없다는 응답입니다';
+  if(/limit:\s*0\b/i.test(m))return'→ 이 모델은 무료 등급에서 쓸 수 없습니다(한도 0). [모델 목록 불러오기]로 다른 Flash·Flash-Lite 모델을 골라 보거나, AI Studio에서 결제를 연결하세요';
   if(/429|quota|exhausted/i.test(m))return'→ 사용 한도 초과입니다. 잠시 뒤 다시 시도하거나 결제를 연결하세요';
   if(/403|PERMISSION/i.test(m))return'→ 키에 Generative Language API 사용 권한이 없습니다. AI Studio에서 새 키를 만들어 보세요';
   if(/Failed to fetch|연결하지 못했습니다/i.test(m))return'→ Google에 연결하지 못했습니다. 인터넷 연결과 API 주소(https://generativelanguage.googleapis.com)를 확인하세요';
   return''}
 $('#testBtn').onclick=async()=>{
-  syncSet();const out=$('#gOut'),btn=$('#testBtn');
+  syncSet();const out=$('#gOut'),btn=$('#testBtn');out.textContent='';
   if(!S.apiKey){out.textContent='❌ API 키 칸이 비어 있습니다. AI Studio에서 발급한 키(AIza…)를 넣어 주세요';return}
-  const ctl=new AbortController(),t0=Date.now();btn.disabled=true;
-  const show=m=>{out.textContent=`모델: ${S.model||'gemini-flash-latest'}\n${m}`};
-  let state='Gemini에 요청 보내는 중…';show(state);
-  const tick=setInterval(()=>show(`${state} (${Math.round((Date.now()-t0)/1000)}초)`),500);
-  const cap=setTimeout(()=>ctl.abort(),60000);
-  try{
-    const t=await callDS([{role:'user',content:'"你好"를 한국어 한 단어로만 답해.'}],null,ctl.signal,m=>{state=m});
-    clearInterval(tick);show(`✅ 연결 성공 (${((Date.now()-t0)/1000).toFixed(1)}초)\n응답: ${t.trim().slice(0,60)}`);toast('Gemini 연결 성공');
-  }catch(e){clearInterval(tick);
-    const m=e.name==='AbortError'?'60초 안에 응답이 없어 테스트를 멈췄습니다. 모델을 gemini-flash-lite-latest 로 바꿔 보거나 잠시 뒤 다시 시도하세요':e.message;
-    show(`❌ ${m}\n${hint(m)}`)}
-  finally{clearInterval(tick);clearTimeout(cap);btn.disabled=false}};
+  btn.disabled=true;const log=m=>{out.textContent+=m+'\n'};
+  const wait=document.createElement('div');out.after(wait);const t0=Date.now();const tick=setInterval(()=>wait.textContent=`확인 중… ${Math.round((Date.now()-t0)/1000)}초`,500);
+  try{const r=await diagGemini(log);
+    if(r.ok){log(r.stream?'✅ 연결 성공 — 실시간 번역 표시 사용':'✅ 연결 성공 — 이 기기에선 실시간 표시가 안 돼서 "일반 요청"으로 번역합니다 (한 덩어리씩 끝나면 표시)');toast('Gemini 연결 성공')}
+    else{const h=hint(r.why);log('❌ '+(h||'위 ✗ 줄의 내용을 캡처해서 알려 주세요'));if(/응답 없음/.test(r.why))log('→ 응답이 아예 없을 때: 모델을 gemini-flash-lite-latest 로 바꿔 다시 테스트해 보거나, 와이파이↔데이터를 바꿔 보세요. 광고 차단 앱·보안 DNS가 googleapis.com 을 막고 있을 수도 있어요')}}
+  catch(e){log('❌ '+e.message)}
+  finally{clearInterval(tick);wait.remove();btn.disabled=false}};
 
 /* ---------- 백업 ---------- */
 $('#expBtn').onclick=async()=>{const{apiKey,workerToken,...set}=S;
