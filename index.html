@@ -118,8 +118,13 @@ body.readmode.immersive .nav{transform:translateY(110%)}
 <!-- 용어집 -->
 <section id="glo" class="hide">
   <div class="muted">작품: <b id="gloNovel">-</b> · 번역어를 고치면 이전 화 본문과 조사(은/는, 이/가 …)까지 함께 바뀝니다.</div>
+  <details class="card" id="memoBox"><summary><b>작품 번역 메모</b> <span class="muted">— 번역할 때마다 함께 보내요</span></summary>
+    <textarea id="novelMemo" style="min-height:110px;margin-top:8px" placeholder="예)&#10;- 하란자: 여자, 주인공. 남편 육애에게는 존댓말, 시녀에게는 반말&#10;- 육애: 남자, 하란자의 남편. 아내에게 반말&#10;- 무협 용어는 한국 무협 관례대로 (江湖 → 강호)"></textarea>
+    <div class="row" style="margin-top:6px"><button id="memoSave" class="pri" style="flex:0">메모 저장</button><span class="muted" id="memoMsg"></span></div>
+  </details>
   <input id="gloSearch" placeholder="검색" style="margin:8px 0">
-  <div class="gl muted"><span>원문</span><span>번역어</span><span></span><span></span></div>
+  <div class="muted" style="font-size:13px">메모 칸에 성별·관계를 적어 두면 그녀/그, 존댓말이 덜 헷갈려요 (예: 인물·여·주인공)</div>
+  <div class="gl muted"><span>원문</span><span>번역어 / 메모</span><span></span><span></span></div>
   <div id="gloList"></div>
   <div class="gl"><input id="gSrc" placeholder="원문"><input id="gKo" placeholder="번역어"><button id="gAdd">추가</button><span></span></div>
 </section>
@@ -282,19 +287,23 @@ $('#retrBtn').onclick=()=>{if(!curCh)return;if(curCh.srcUrl&&confirm('원문 페
 
 /* ---------- 번역 모델 (Google Gemini) ---------- */
 const MARK='<<<TERMS>>>';
-function sysPrompt(lang,terms){
+function sysPrompt(lang,terms,memo=''){
   return `너는 ${lang} 웹소설을 한국어로 옮기는 전문 번역가다.
 입력 형식: 한 줄에 하나씩 "[번호] 원문 문단".
 출력 형식: 같은 번호를 붙여 한 줄에 하나씩 "[번호] 번역문". 번호는 입력과 똑같이, 빠짐없이, 순서대로.
 규칙:
 - 모든 문장을 빠짐없이 번역한다. 요약·생략 금지, 원문에 없는 내용 추가 금지.
 - 문단을 합치거나 나누지 않는다. 한 번호의 번역은 반드시 한 줄로 쓴다.
-- 자연스러운 한국어 웹소설 문체로 번역한다. 직역투를 피하고, 대사는 인물의 말투를 살린다.
-- 시구·대구·관용 표현도 뜻이 통하는 한국어로 옮긴다(원문 글자를 그대로 남기지 않는다).
+- 자연스러운 한국어 웹소설 문체로 번역한다. 어순은 한국어답게 바꾸고, 번역투(~하는 것이었다, 그녀는/그는의 남발)를 피하며, 의성어·의태어를 적절히 살린다.
+- 대사는 인물의 성격과 관계에 맞는 말투로 옮기고, 같은 인물 사이의 존댓말·반말을 앞 문맥과 일관되게 유지한다.
+- 한자어·사자성어를 한국 한자음으로만 옮기지 않는다(예: 黄白之物 → '황백지물' ✗, '금은보화' ✓). 한국에서 흔히 쓰는 말이 아니면 뜻을 풀어 쓴다.
+- 시구·대구·관용 표현도 뜻이 통하는 한국어로 옮긴다. 중국어·일본어 원문 글자를 번역문에 남기지 않는다.
+- 성별·주어를 원문대로 정확히 옮긴다(她=그녀, 他=그). 주어가 생략된 문장은 앞 문맥으로 판단한다.
 - 아래 용어집의 번역어를 반드시 그대로 사용한다.
 - 설명·주석·원문을 덧붙이지 않는다.
-- 모든 번호를 다 쓴 뒤 새 줄에 정확히 ${MARK} 를 쓰고, 용어집에 없는 새 고유명사(인물·지명·조직·무공/스킬·아이템·칭호)를 JSON 배열로 출력한다. 형식: [{"src":"원문 표기","ko":"번역어","note":"인물/지명/…"}]. 없으면 [].
-${terms.length?'\n용어집:\n'+terms.map(t=>`${t.src} → ${t.ko}`).join('\n'):''}`}
+- 모든 번호를 다 쓴 뒤 새 줄에 정확히 ${MARK} 를 쓰고, 용어집에 없는 새 고유명사(인물·지명·조직·무공/스킬·아이템·칭호)를 JSON 배열로 출력한다. 형식: [{"src":"원문 표기","ko":"번역어","note":"분류(인물이면 성별·신분·관계도, 예: 인물·여·주인공의 언니)"}]. 없으면 [].
+${memo.trim()?'\n작품 번역 메모(반드시 따를 것):\n'+memo.trim():''}
+${terms.length?'\n용어집(원문 → 번역어 · 메모):\n'+terms.map(t=>`${t.src} → ${t.ko}${t.note?` · ${t.note}`:''}`).join('\n'):''}`}
 /* Google Gemini 호출 (스트리밍). messages는 [{role:'system'|'user',content}] 형태로 받는다 */
 const SAFETY=['HARM_CATEGORY_HARASSMENT','HARM_CATEGORY_HATE_SPEECH','HARM_CATEGORY_SEXUALLY_EXPLICIT','HARM_CATEGORY_DANGEROUS_CONTENT'].map(category=>({category,threshold:'BLOCK_NONE'}));
 function thinkCfg(m){if(!S.lowThink)return null;if(/2\.5/.test(m))return{thinkingBudget:/pro/.test(m)?128:0};if(/gemini-(1|2\.0)/.test(m))return null;if(/gemini-(\d|flash|pro)/.test(m))return{thinkingLevel:/lite/.test(m)?'minimal':'low'};return null} // 모르는 값이면 자동으로 빼고 다시 요청
@@ -309,7 +318,7 @@ const gUrl=(model,act)=>`${(S.apiBase||'https://generativelanguage.googleapis.co
 async function gemFail(r){const t=await r.text();let msg=t.slice(0,300),retryS=0;
   try{const e=JSON.parse(t).error;msg=e.message||msg;const ri=(e.details||[]).find(d=>/RetryInfo/.test(d['@type']));if(ri?.retryDelay)retryS=parseFloat(ri.retryDelay)}catch{}
   return new GemErr(r.status,msg,retryS)}
-let noStream=false; // 이 기기에서 스트리밍 응답이 오지 않으면 일반 요청으로 전환
+let noStream=false,lastFinish=''; // 이 기기에서 스트리밍 응답이 오지 않으면 일반 요청으로 전환
 async function gemOnce(model,body,{stream,signal,onDelta,headMs,onStart}){
   const g=guard(signal);g.arm(headMs);let r;
   try{r=await fetch(gUrl(model,stream?':streamGenerateContent?alt=sse':':generateContent'),{method:'POST',signal:g.signal,referrerPolicy:'strict-origin',
@@ -318,9 +327,9 @@ async function gemOnce(model,body,{stream,signal,onDelta,headMs,onStart}){
     if(e.name==='AbortError')throw e;throw new Error('Google에 연결하지 못했습니다 ('+e.message+')')}
   if(!r.ok){g.clear();throw await gemFail(r)}
   onStart?.();
-  let all='',why='';
+  let all='',why='';lastFinish='';
   const take=j=>{if(j.promptFeedback?.blockReason)why='차단: '+j.promptFeedback.blockReason;
-    const c=j.candidates?.[0];if(c?.finishReason&&!/STOP|MAX_TOKENS/.test(c.finishReason))why='중단: '+c.finishReason;
+    const c=j.candidates?.[0];if(c?.finishReason)lastFinish=c.finishReason;if(c?.finishReason&&!/STOP|MAX_TOKENS/.test(c.finishReason))why='중단: '+c.finishReason;
     const x=(c?.content?.parts||[]).filter(p=>!p.thought).map(p=>p.text||'').join('');if(x){all+=x;onDelta?.(all)}};
   try{
     if(!stream){g.arm(240000);take(await r.json())}
@@ -439,7 +448,12 @@ function splitParas(src){const out=[];
       join=END_SOFT.test(out[out.length-1])}}
   return out}
 const isTrivial=s=>!/[\p{L}\p{N}]/u.test(s);   // 기호만 있는 줄(***, ——)은 번역 불필요
-function groupParas(paras,max=1500){const gs=[];let cur=[],len=0;
+/* 번역문에 원문 글자(한자·가나)가 많이 남았거나 한글이 거의 없으면 실패로 봄. 괄호 속 병기(하란자(贺兰瓷))는 허용 */
+function leftover(t){const x=t.replace(/[(（][^)）]{0,12}[)）]/g,'');const han=(x.match(/[\u4e00-\u9fff\u3040-\u30ff]/g)||[]).length,ko=(x.match(/[가-힣]/g)||[]).length;
+  return han>=4&&han>ko*0.3||(han>0&&ko===0)}
+/* 앞 문단 번역을 최대 6문단·800자까지 문맥으로 붙임 (말투·존댓말 일관성) */
+function prevCtx(ko,first){const out=[];let len=0;for(let j=first-1;j>=0&&out.length<6;j--){if(!ko[j])continue;if(len+ko[j].length>800&&out.length)break;out.unshift(ko[j]);len+=ko[j].length}return out.join('\n')}
+function groupParas(paras,max=2000){const gs=[];let cur=[],len=0;
   paras.forEach((p,i)=>{if(cur.length&&len+p.length>max){gs.push(cur);cur=[];len=0}cur.push(i);len+=p.length});if(cur.length)gs.push(cur);return gs}
 function parseNumbered(text){const out={};let last=null;
   for(const line of text.split('\n')){const m=line.match(/^\s*[\[［【](\d+)[\]］】]\s*(.*)$/);
@@ -451,20 +465,24 @@ async function translateText(nv,src,lang,onText,signal,onWait){
   const terms=nv.glossary.filter(g=>src.includes(g.src));
   const show=()=>ko.map((t,i)=>t||(isTrivial(paras[i])?paras[i]:'')).filter(Boolean).join('\n\n');
   async function ask(idx,label,stage){
-    const ctxI=Math.min(...idx)-1,ctx=[ctxI-1,ctxI].filter(i=>i>=0&&ko[i]).map(i=>ko[i]).join('\n');
-    const msgs=[{role:'system',content:sysPrompt(lang,terms)}];
-    if(ctx)msgs.push({role:'user',content:'(바로 앞 문단의 번역 — 문맥 참고용, 다시 번역하지 말 것)\n'+ctx});
+    const ctx=prevCtx(ko,Math.min(...idx));
+    const msgs=[{role:'system',content:sysPrompt(lang,terms,nv.memo||'')}];
+    if(ctx)msgs.push({role:'user',content:'(바로 앞 문단들의 번역 — 문맥·말투 참고용, 다시 번역하지 말 것)\n'+ctx});
     msgs.push({role:'user',content:idx.map(i=>`[${i+1}] ${paras[i]}`).join('\n')});
     const raw=await callDS(msgs,t=>{const got=parseNumbered(t.split(MARK)[0]);for(const i of idx)if(got[i+1])ko[i]=got[i+1];onText(show(),stage[0],stage[1])},signal,m=>onWait?.(m+label));
     const[body,tail]=raw.split(MARK);added+=addTerms(nv,tail);
     const got=parseNumbered(body);
     if(!Object.keys(got).length&&idx.length===1&&body.trim())got[idx[0]+1]=body.trim().replace(/\n+/g,' '); // 번호 없이 한 문단만 돌려준 경우
     for(const i of idx)ko[i]=(got[i+1]||'').trim();
+    if(lastFinish==='MAX_TOKENS'){const cut=idx.filter(i=>ko[i]).pop();if(cut!=null)ko[cut]=''}   // 출력 한도에 걸려 잘린 마지막 문단은 다시
+    for(const i of idx)if(ko[i]&&leftover(ko[i]))ko[i]='';                                        // 중국어가 그대로 남은 문단은 다시
     return idx.filter(i=>!ko[i]&&!isTrivial(paras[i]))}
   for(let g=0;g<gs.length;g++){
     const idx=gs[g].filter(i=>!isTrivial(paras[i]));if(!idx.length)continue;
     let miss=await ask(idx,gs.length>1?` (${g+1}/${gs.length})`:'',[g+1,gs.length]);
-    for(let r=0;r<2&&miss.length;r++){onWait?.(`빠진 문단 ${miss.length}개 다시 번역 중…`);miss=await ask(miss,' (누락 보충)',[g+1,gs.length])}
+    for(let r=0;r<2&&miss.length;r++){onWait?.(`빠지거나 덜 된 문단 ${miss.length}개 다시 번역 중…`);
+      const half=Math.ceil(miss.length/2),parts=miss.length>4?[miss.slice(0,half),miss.slice(half)]:[miss];   // 많이 빠지면 나눠서 요청
+      let next=[];for(const part of parts)next=next.concat(await ask(part,' (누락 보충)',[g+1,gs.length]));miss=next}
   }
   onText(show(),gs.length,gs.length);
   return{ko:show(),paras:ko,src:paras.join('\n'),added,missing:ko.filter((t,i)=>!t&&!isTrivial(paras[i])).length}}
@@ -472,9 +490,9 @@ async function translateText(nv,src,lang,onText,signal,onWait){
 async function retranslatePara(ch,i,signal){
   const nv=await get('novels',ch.novelId),paras=ch.src.split('\n'),ko=[...ch.paras];
   const lang=detectLang(ch.src),terms=nv.glossary.filter(g=>paras[i].includes(g.src));
-  const ctx=[i-2,i-1].filter(j=>j>=0&&ko[j]).map(j=>ko[j]).join('\n');
-  const msgs=[{role:'system',content:sysPrompt(lang,terms)}];
-  if(ctx)msgs.push({role:'user',content:'(바로 앞 문단의 번역 — 문맥 참고용, 다시 번역하지 말 것)\n'+ctx});
+  const ctx=prevCtx(ko,i);
+  const msgs=[{role:'system',content:sysPrompt(lang,terms,nv.memo||'')}];
+  if(ctx)msgs.push({role:'user',content:'(바로 앞 문단들의 번역 — 문맥·말투 참고용, 다시 번역하지 말 것)\n'+ctx});
   msgs.push({role:'user',content:`[${i+1}] ${paras[i]}`});
   const raw=await callDS(msgs,null,signal);const[body,tail]=raw.split(MARK);
   const got=parseNumbered(body)[i+1]||body.trim().replace(/\n+/g,' ');if(!got)throw new Error('번역 결과가 비어 있습니다');
@@ -670,14 +688,18 @@ const PRE=`(?<![${H}])`, PART='(이라고|라고|이라는|라는|이랑|랑|이
 function replaceTerm(text,from,to){let n=0;
   text=text.replace(new RegExp(PRE+reEsc(from)+PART+`(?![${H}])`,'g'),(m,p)=>{n++;return to+fixParticle(to,p)});
   text=text.replace(new RegExp(PRE+reEsc(from),'g'),()=>{n++;return to});return[text,n]}
-async function renderGlo(){$('#gloNovel').textContent=novel?.title||'(작품 선택 필요)';if(!novel){$('#gloList').innerHTML='';return}
+async function renderGlo(){$('#gloNovel').textContent=novel?.title||'(작품 선택 필요)';$('#memoBox').classList.toggle('hide',!novel);if(!novel){$('#gloList').innerHTML='';return}
+  if(document.activeElement!==$('#novelMemo'))$('#novelMemo').value=novel.memo||'';
   const q=$('#gloSearch').value.trim();
   $('#gloList').innerHTML=novel.glossary.map((g,i)=>({g,i})).filter(({g})=>!q||g.src.includes(q)||g.ko.includes(q)).reverse().map(({g,i})=>
-    `<div class="gl" data-i="${i}"><span>${esc(g.src)} ${g.auto?'<span class="tag">자동</span>':''}${g.note?`<br><span class="muted">${esc(g.note)}</span>`:''}</span><input value="${esc(g.ko)}"><button class="sv">수정</button><button class="dl">삭제</button></div>`).join('')||'<p class="muted">용어가 없습니다. 번역하면 자동으로 등록돼요.</p>';
+    `<div class="gl" data-i="${i}"><span>${esc(g.src)} ${g.auto?'<span class="tag">자동</span>':''}</span><span><input class="gk" value="${esc(g.ko)}"><input class="gn" value="${esc(g.note||'')}" placeholder="메모 (성별·관계)" style="margin-top:4px;font-size:13px"></span><button class="sv">저장</button><button class="dl">삭제</button></div>`).join('')||'<p class="muted">용어가 없습니다. 번역하면 자동으로 등록돼요.</p>';
   $$('#gloList .gl').forEach(row=>{const i=+row.dataset.i;
-    row.querySelector('.sv').onclick=()=>renameTerm(i,row.querySelector('input').value.trim());
+    row.querySelector('.sv').onclick=async()=>{const g=novel.glossary[i],note=row.querySelector('.gn').value.trim(),to=row.querySelector('.gk').value.trim();
+      if(note!==(g.note||'')){g.note=note;await put('novels',novel);if(to===g.ko){toast('메모를 저장했어요');return}}
+      renameTerm(i,to)};
     row.querySelector('.dl').onclick=async()=>{novel.glossary.splice(i,1);await put('novels',novel);renderGlo()}})}
 $('#gloSearch').oninput=renderGlo;
+$('#memoSave').onclick=async()=>{if(!novel)return;novel.memo=$('#novelMemo').value;await put('novels',novel);$('#memoMsg').textContent='저장했어요 — 다음 번역부터 적용';toast('작품 메모 저장')};
 $('#gAdd').onclick=async()=>{const s=$('#gSrc').value.trim(),k=$('#gKo').value.trim();if(!novel||!s||!k)return;
   const ex=novel.glossary.find(g=>g.src===s);if(ex){toast('이미 있는 용어입니다. 목록에서 수정하세요');return}
   novel.glossary.push({src:s,ko:k,note:''});await put('novels',novel);$('#gSrc').value=$('#gKo').value='';renderGlo()};
