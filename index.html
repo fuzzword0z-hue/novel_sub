@@ -135,6 +135,7 @@ label{display:block;margin:12px 0 4px;color:var(--sub);font-size:14px}
     <label>Worker 주소</label><input id="workerUrl" placeholder="https://xxx.workers.dev">
     <label>Worker 비밀값 (TOKEN)</label><input id="workerToken" type="password" autocomplete="off">
     <div class="row" style="margin-top:8px"><button id="wTest">Worker 테스트</button></div>
+    <div id="wOut" class="muted" style="margin-top:6px;white-space:pre-wrap;word-break:break-all"></div>
     <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="prefetch" style="width:auto"> 읽는 동안 다음 화 미리 번역 (비용 조금 더 듦)</label>
     <label>북마클릿 — 소설 페이지에서 누르면 바로 번역됩니다</label>
     <div class="row"><input id="bmk" readonly><button id="bmkCopy" style="flex:0">복사</button></div>
@@ -333,7 +334,7 @@ async function fetchHtml(u,signal){
   catch(e){if(g.timedOut)throw new Error('Worker가 30초 동안 응답하지 않았습니다 (소설 사이트가 느리거나 막혀 있을 수 있어요)');
     if(e.name==='AbortError')throw e;throw new Error('Worker에 연결하지 못했습니다 — Worker 주소를 확인하세요')}
   finally{g.clear()}
-  if(/^\s*Hello World!?\s*$/i.test(t))throw new Error('Worker에 아직 기본 코드(Hello World)가 들어 있습니다. Cloudflare에서 worker.js 내용을 붙여넣고 Deploy 하세요');
+  if(/Hello World/i.test(t)&&t.length<3000)throw new Error('Worker에 아직 기본 코드(Hello World)가 들어 있습니다. Cloudflare에서 worker.js 내용을 붙여넣고 Deploy 하세요');
   if(r.status===403&&t==='forbidden')throw new Error('Worker 비밀값(TOKEN)이 맞지 않습니다');
   if(r.status===400&&t==='bad url')throw new Error('주소 형식이 잘못됐습니다');
   if(/Just a moment|cf-chl|challenge-platform|Attention Required/i.test(t))throw new Error('소설 사이트가 봇 차단(Cloudflare 확인 화면)을 띄웠습니다 — 이 사이트는 붙여넣기로 번역해 주세요');
@@ -439,9 +440,31 @@ async function prefetchNext(c){
 $('#urlGo').onclick=()=>goUrl($('#srcUrl').value);
 $('#srcUrl').onkeydown=e=>{if(e.key==='Enter')goUrl($('#srcUrl').value)};
 $('#pasteUrl').onclick=async()=>{try{const t=(await navigator.clipboard.readText()).trim();$('#srcUrl').value=t;if(/^https?:\/\//.test(t))goUrl(t)}catch{toast('붙여넣기 권한이 없어요. 칸을 길게 눌러 붙여넣으세요')}};
-$('#wTest').onclick=async()=>{try{$('#wTest').disabled=true;const d=await fetchHtml('https://example.com/');
-  if(!/Example Domain/i.test(d.body?.textContent||''))throw new Error('Worker가 엉뚱한 내용을 돌려줍니다. worker.js를 다시 붙여넣고 Deploy 하세요');
-  toast('Worker 연결 성공 (코드·TOKEN·가져오기 모두 정상)',4000)}catch(e){toast('Worker 실패: '+e.message,7000)}finally{$('#wTest').disabled=false}};
+/* Worker 진단: ① 이 번역기용 코드인지 ② TOKEN ③ 실제로 페이지를 가져오는지 — 단계별로 확인하고 받은 내용을 보여준다 */
+$('#wTest').onclick=async()=>{
+  const out=$('#wOut'),log=m=>{out.textContent+=m+'\n'},peek=t=>JSON.stringify(t.replace(/\s+/g,' ').trim().slice(0,120));
+  out.textContent='';$('#wTest').disabled=true;
+  try{
+    let w;try{w=new URL(S.workerUrl.trim())}catch{throw new Error('Worker 주소 형식이 틀렸습니다 (예: https://이름.계정.workers.dev)')}
+    log('Worker 주소: '+w.origin);
+    // ① 비밀값 없이 부르면 이 번역기용 코드는 403 forbidden 을 돌려줘야 함
+    let r=await fetch(w.origin+'/',{cache:'no-store'}),t=await r.text();
+    log(`① 코드 확인: ${r.status} ${peek(t)}`);
+    if(!(r.status===403&&t.trim()==='forbidden')){
+      if(/Hello World/i.test(t))throw new Error('Worker에 Cloudflare 기본 코드(Hello World)가 그대로 있습니다.\n→ Cloudflare에서 Worker → Edit code → 내용을 모두 지우고 worker.js를 붙여넣은 뒤 Deploy');
+      throw new Error('이 Worker는 번역기용 코드가 아닙니다(위 ①에 받은 내용).\n→ Edit code에서 내용을 모두 지우고 worker.js를 붙여넣은 뒤 Deploy');}
+    log('   ✓ 번역기용 코드가 맞습니다');
+    // ② TOKEN 확인 + ③ 실제 가져오기: 이 번역기 페이지 자신을 가져와 본다
+    const target=/^https?:/.test(location.protocol)?location.origin+location.pathname:'https://www.google.com/robots.txt';
+    r=await fetch(w.origin+'/?url='+encodeURIComponent(target),{headers:{'X-Token':S.workerToken.trim()},cache:'no-store'});t=await r.text();
+    log(`② TOKEN·가져오기: ${r.status} ${peek(t)}`);
+    if(r.status===403&&t.trim()==='forbidden')throw new Error('TOKEN이 Cloudflare에 넣은 값과 다릅니다.\n→ Cloudflare Settings → Variables and Secrets의 TOKEN 값과 똑같이 넣어 주세요 (대소문자·공백 주의). 기억이 안 나면 Cloudflare에서 새 값으로 바꾸고 여기에도 새로 넣으세요');
+    log('   ✓ TOKEN이 맞습니다');
+    if(!r.ok||!(t.includes('개인 번역기')||t.includes('User-agent')))throw new Error(`Worker가 페이지를 가져오지 못했습니다 (응답 ${r.status}).`);
+    log('   ✓ 페이지 가져오기 정상');
+    toast('Worker 연결 성공',3000);log('✅ 모두 정상입니다');
+  }catch(e){log('❌ '+(e.message==='Failed to fetch'?'Worker에 연결하지 못했습니다 — 주소가 맞는지, Deploy 했는지 확인하세요':e.message))}
+  finally{$('#wTest').disabled=false}};
 $('#bmkCopy').onclick=async()=>{try{await navigator.clipboard.writeText($('#bmk').value);toast('복사했습니다')}catch{$('#bmk').select()}};
 $('#bmkLink').onclick=e=>{e.preventDefault();toast('북마크바로 끌어다 놓으세요')};
 
