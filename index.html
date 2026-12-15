@@ -353,7 +353,7 @@ function buildChaps(cs){
   chaps.forEach((ch,k)=>{ch.seq=k+1;if(!ch.items.length&&!ch.head)ch.empty=true});
   const out=chaps.filter(ch=>!ch.empty);
   if(reset){let k=0;for(const ch of out)if(ch.head?.kind==='auto')ch.title='제'+(++k)+'장'}
-  else{const f=out[0];if(f&&!f.head&&out[1]?.num>1){f.num=out[1].num-1;f.title='제'+f.num+'장'}}   // 첫 장 제목이 본문에 없으면 다음 장 번호로 짐작
+  else{const f=out[0];if(f&&!f.head&&out[1]?.num===1)f.title='앞부분 (작품 소개 등)';if(f&&!f.head&&out[1]?.num>1){f.num=out[1].num-1;f.title='제'+f.num+'장'}}   // 첫 장 제목이 본문에 없으면 다음 장 번호로 짐작
   return out}
 const hasHeads=chaps=>chaps.length>=2&&chaps.some(c=>c.head);
 function chapView(nv,chaps){return nv?.view?nv.view==='chap'&&hasHeads(chaps):hasHeads(chaps)}
@@ -403,7 +403,7 @@ $('#bulkGo').onclick=async()=>{
       if(sig.aborted)break;const c=list[k],head=`${k+1}/${list.length} · ${c.no}화 ${shortTitle(c.title,nv.title)||''}`,t0=Date.now();
       st.textContent=`${head}\n준비 중…`;
       let src=c.src,extra={};
-      if(refetch&&c.srcUrl){try{st.textContent=`${head}\n원문 페이지 다시 가져오는 중…`;const pg=await fetchPage(c.srcUrl,sig);src=pg.text;extra={title:pg.title||c.title,nextUrl:c.nextUrl||pg.next,prevUrl:c.prevUrl||pg.prev}}
+      if(refetch&&c.srcUrl){try{st.textContent=`${head}\n원문 페이지 다시 가져오는 중…`;const pg=await fetchPage(c.srcUrl,sig);src=pg.text;extra=pg.bookPaged?{title:pg.title||c.title,nextUrl:pg.next,prevUrl:pg.prev,...(pg.pageNo!=null?{no:pg.pageNo}:{})}:{title:pg.title||c.title,nextUrl:c.nextUrl||pg.next,prevUrl:c.prevUrl||pg.prev}}
         catch(e){if(e.name==='AbortError')break;fails.push(`${c.no}화: 원문 페이지를 못 가져와 저장된 원문으로 번역 (${e.message.slice(0,50)})`)}}
       else if(!c.paras)src=c.src;
       try{
@@ -791,7 +791,7 @@ const AD_RE=/(求(月票|推荐票?|收藏|订阅|打赏|票|评论|追读)|月�
 const NOTE_RE=/^[\s【\[(（]*(作者有话要说|作者的话|作者留言|作者说)/;
 /* 사이트 메뉴만 있는 줄 (목차·이전/다음 페이지·끝·바로가기·추천 등) */
 const NAV_WORDS=/(目录|目錄|章节目录|章节列表|上一页|下一页|上一頁|下一頁|上一章|下一章|上一节|下一节|尾页|首页|末页|返回书页|返回目录|返回|书页|书架|加入书架|加入书签|书签|投票|推荐票|报错|顶部|回到顶部|返回顶部|设置|关灯|开灯|夜间|字体|阅读记录|目次|前へ|次へ|前のページ|次のページ|しおり|Index|Table of Contents|Prev(ious)?|Next|Home|Top|Page)/gi;
-const NAV_HEAD=/^[\s【\[(（]*(快捷入口|快速导航|相关推荐|相关阅读|热门推荐|猜你喜欢|推荐阅读|排行榜|热门小说|同类推荐|本书标签|标签)\s*[:：|｜]?/;
+const NAV_HEAD=/^[\s【\[(（]*(传送门|傳送門|快捷入口|快速导航|相关推荐|相关阅读|热门推荐|猜你喜欢|推荐阅读|排行榜|热门小说|同类推荐|本书标签|标签)\s*[:：|｜]?/;
 function isNavLine(l){if(!l||l.length>80)return false;if(NAV_HEAD.test(l))return true;
   const rest=l.replace(NAV_WORDS,'').replace(/[\s|｜\/·•、，,：:<>«»←→\-—_\[\]【】()（）\d]/g,'');return rest.length===0&&l.replace(/\s/g,'').length>1}
 function cleanSrc(src){const ls=src.replace(/\r/g,'').split('\n'),out=[];
@@ -893,7 +893,9 @@ const CONTENT_SEL=['#novel_honbun','.p-novel__body','.js-novel-text','.widget-ep
 const TITLE_SEL=['.p-novel__title','.novel_subtitle','.widget-episodeTitle','.j_chapterName','.bookname h1','.chapter-title','h1','h2'];
 const NEXT_RE=/(下一章|下一节|下一節|下一話|次のエピソード|次の話|次話|次へ|Next\s*Chapter|다음\s*(화|회|편)|^\s*(Next|下章|다음)\s*[>»→]*\s*$)/i;
 const PREV_RE=/(上一章|上一节|上一節|前のエピソード|前の話|前へ|Prev(ious)?\s*Chapter|이전\s*(화|회|편)|^\s*(Prev(ious)?|上章|이전)\s*[<«←]*\s*$)/i;
-const PAGE_RE=/^\s*(下一页|下一頁|下页|次のページ|Next\s*Page)\s*[>»→]*\s*$/i;
+const PAGE_RE=/^\s*(下一页|下一頁|下页|次のページ|Next\s*Page)\s*[>»→]*\s*$/i,PAGE_PREV_RE=/^\s*[<«←]*\s*(上一页|上一頁|上页|前のページ|Prev(ious)?\s*Page)\s*$/i;
+/* 본문 중간에 장 제목(第N章)이 있으면 = 책 한 권을 페이지로 잘라 올린 사이트 (페이지 ≠ 화) */
+const midHeads=t=>{const ls=t.split('\n').map(x=>x.trim()).filter(Boolean);return ls.slice(2).filter(l=>l.length<=40&&H_SRC.test(l)).length};
 async function fetchHtml(u,signal){
   if(!S.workerUrl)throw new Error('설정 탭에서 Worker 주소를 먼저 넣어 주세요');
   let w;try{w=new URL(S.workerUrl.trim())}catch{throw new Error('Worker 주소 형식이 틀렸습니다 (https://이름.계정.workers.dev)')}
@@ -935,17 +937,25 @@ async function fetchPage(url,signal){
   let next=findLink(doc,url,NEXT_RE,'next'),prev=findLink(doc,url,PREV_RE,'prev');
   // 한 화가 여러 페이지로 나뉜 사이트(…_2.html): 이어 붙이기
   let pageDoc=doc,pageUrl=url;
-  for(let k=0;k<10;k++){const pn=findLink(pageDoc,pageUrl,PAGE_RE);const stem=pageUrl.replace(/(_\d+)?\.\w+$/,'');
+  const stem0=url.replace(/(_\d+)?\.\w+$/,'');
+  let bookPaged=midHeads(text)>0;
+  if(bookPaged){   // 페이지마다 따로 저장: 다음/이전 페이지를 다음/이전 화로
+    const pn=findLink(doc,url,PAGE_RE),pp=findLink(doc,url,PAGE_PREV_RE);
+    if(!next&&pn&&pn.startsWith(stem0))next=pn;if(!prev&&pp&&pp.startsWith(stem0))prev=pp}
+  for(let k=0;k<10&&!bookPaged;k++){const pn=findLink(pageDoc,pageUrl,PAGE_RE);const stem=pageUrl.replace(/(_\d+)?\.\w+$/,'');
     if(!pn||!pn.startsWith(stem+'_'))break;const pd=await fetchHtml(pn,signal);
     const t2=TITLE_SEL.map(s=>pd.querySelector(s)?.textContent.trim()).find(Boolean)||pd.title||'';
     if(title&&t2&&baseTitle(t2)!==baseTitle(title)){next=next&&next!==url?next:pn;break}   // 제목이 다르면 다음 화 → 이어 붙이지 않음
-    pageUrl=pn;pageDoc=pd;const e2=mainContent(pageDoc);if(!e2)break;text+='\n'+textOf(e2);
+    const e2=mainContent(pd);if(!e2)break;const t3=textOf(e2);
+    if(midHeads(t3)>0){bookPaged=true;next=pn;break}   // 다음 페이지에서 새 장이 시작되면 이어 붙이지 않음
+    pageUrl=pn;pageDoc=pd;text+='\n'+t3;
     next=findLink(pageDoc,pn,NEXT_RE,'next')||next}
   if(next===url)next=null;if(prev===url)prev=null;
   const meta=n=>doc.querySelector(`meta[property="${n}"],meta[name="${n}"]`)?.content?.trim();
   const parts=(doc.title||'').split(/\s*[_|｜\-–—]\s*/).map(s=>s.trim()).filter(s=>s&&s!==title);
   const book=meta('og:novel:book_name')||doc.querySelector('.c-announce a,.p-novel__series,#workTitle,.bookname a,.crumbs a:last-of-type')?.textContent.trim()||parts[0]||new URL(url).hostname;
-  return{text,title,next,prev,book}}
+  let pageNo=null;if(bookPaged){const m=url.match(/_(\d+)\.\w+$/)||title.match(/[(（](\d+)[)）]\s*$/);pageNo=m?+m[1]:(/\.\w+$/.test(url)?1:null)}
+  return{text,title,next,prev,book,bookPaged,pageNo}}
 
 /* 주소 → 작품 찾기(없으면 새로 만들기) */
 const bookKeyOf=u=>{const x=new URL(u);return x.host+x.pathname.replace(/\/+$/,'').replace(/\/[^/]*$/,'')};
@@ -958,7 +968,7 @@ async function resolveNovel(url,page){
   if(!nv.bookKey)nv.bookKey=key;await put('novels',nv);
   if(novel?.id===nv.id)nv=Object.assign(novel,nv);
   const cs=await chaptersOf(nv.id);
-  const no=byPrev?byPrev.no+1:(cs.length?cs[cs.length-1].no+1:(+(page.title.match(/第\s*(\d+)\s*[章话話回节節]/)||page.title.match(/(\d+)/)||[])[1]||1));
+  const no=page.pageNo!=null?page.pageNo:byPrev?byPrev.no+1:(cs.length?cs[cs.length-1].no+1:(+(page.title.match(/第\s*(\d+)\s*[章话話回节節]/)||page.title.match(/(\d+)/)||[])[1]||1));
   return{nv,no}}
 
 /* 주소 하나 → 번역된 화 (화면과 무관한 공통 처리) */
