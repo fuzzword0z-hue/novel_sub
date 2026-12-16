@@ -25,12 +25,16 @@
 @font-face{font-family:'RIDIBatang';src:url('fonts/RIDIBatang.woff2') format('woff2');font-weight:400;font-display:swap}
 @font-face{font-family:'MaruBuri';src:url('fonts/MaruBuri-Regular.woff2') format('woff2');font-weight:400;font-display:swap}
 @font-face{font-family:'Pretendard';src:url('fonts/Pretendard-Regular.woff2') format('woff2');font-weight:400;font-display:swap}
-:root{--bg:#f7f5ef;--fg:#222;--sub:#777;--card:#fff;--line:#ddd;--acc:#3a6ff7;--fs:18px;--lh:1.85;--ff:'Noto Serif KR',serif}
-body.dark{--bg:#1e1f24;--fg:#ddd;--sub:#999;--card:#2a2b31;--line:#3a3b42;--acc:#7aa2ff}
+:root{--bg:#f7f5ef;--fg:#262626;--sub:#777;--card:#fff;--line:#ddd;--acc:#3a6ff7;--fs:18px;--lh:1.8;--ls:0em;--pg:.8em;--mg:20px;--ff:'Noto Serif KR',serif}
+/* 어둡게: 순백 글자는 번져 보여서 살짝 낮춘 회백색 (대비 약 11:1) */
+body.dark{--bg:#1c1d21;--fg:#d3d1cc;--sub:#8f8f94;--card:#26272c;--line:#36373d;--acc:#7aa2ff}
+/* 야간: 푸른빛을 뺀 따뜻한 어두운 배경 + 낮은 밝기 글자 (대비 약 8:1, 불 끄고 읽을 때) */
+body.night{--bg:#15130f;--fg:#bdb3a2;--sub:#7b7366;--card:#1e1b16;--line:#2d2922;--acc:#c79a5b}
 body.sepia{--bg:#f4ecd8;--fg:#4b3b2a;--sub:#8b7a63;--card:#fbf4e4;--line:#dccfb2;--acc:#a0632b}
 body.green{--bg:#e3eedf;--fg:#26331f;--sub:#6a7a60;--card:#eef5ea;--line:#c6d6bf;--acc:#3b7a3b}
 *{box-sizing:border-box}
-html,body{margin:0;background:var(--bg);color:var(--fg);font-family:system-ui,-apple-system,'Apple SD Gothic Neo','Malgun Gothic',sans-serif}
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+html,body{margin:0;-webkit-tap-highlight-color:transparent;background:var(--bg);color:var(--fg);font-family:system-ui,-apple-system,'Apple SD Gothic Neo','Malgun Gothic',sans-serif}
 header{position:sticky;top:0;z-index:5;background:var(--card);border-bottom:1px solid var(--line);display:flex;gap:4px;padding:6px;overflow-x:auto}
 header button{flex:1;min-width:64px}
 main{max-width:820px;margin:0 auto;padding:12px 14px 90px}
@@ -53,13 +57,15 @@ label{display:block;margin:12px 0 4px;color:var(--sub);font-size:14px}
 .list .item{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 4px;border-bottom:1px solid var(--line);cursor:pointer}
 .list .item>.t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .list .item>.m{flex:none;display:flex;gap:4px;align-items:center;white-space:nowrap;font-size:13px;color:var(--sub)}
+input[type=range]{accent-color:var(--acc);padding:8px 0;border:0;background:none}
 input[type=checkbox]{width:auto;flex:none;margin:0;padding:0;accent-color:var(--acc)}
 .pill{font-size:11px;padding:2px 7px;border-radius:10px;border:1px solid var(--line);white-space:nowrap}
 .pill.on{color:var(--acc);border-color:var(--acc)}.pill.warn{color:#c33;border-color:#e3a5a5}
-#reader{font-family:var(--ff);font-size:var(--fs);line-height:var(--lh);word-break:keep-all;overflow-wrap:anywhere}
-#reader p{margin:0 0 1em}
+/* 본문: 한 줄 글자 수가 너무 길어지지 않게(태블릿) 폭 제한, 왼쪽 정렬(양쪽 정렬은 한글 낱말 사이가 벌어짐) */
+#reader{font-family:var(--ff);font-size:var(--fs);line-height:var(--lh);letter-spacing:var(--ls);word-break:keep-all;overflow-wrap:anywhere;text-align:left;max-width:34em;margin:0 auto;text-rendering:optimizeLegibility;font-kerning:normal;-webkit-font-smoothing:antialiased}
+#reader p{margin:0 0 var(--pg)}
 #reader p.orig{color:var(--sub);font-size:.85em;margin-bottom:.3em}
-#reader h2{font-size:1.1em}
+#reader h2{font-size:1.15em;line-height:1.45;margin:.6em 0 1.4em;letter-spacing:0}
 #out{white-space:pre-wrap;font-family:var(--ff);line-height:1.8;min-height:60px}
 .gl{display:grid;grid-template-columns:1fr 1fr auto auto;gap:6px;align-items:center;margin:4px 0}
 .gl input{padding:6px}
@@ -81,7 +87,7 @@ input[type=checkbox]{width:auto;flex:none;margin:0;padding:0;accent-color:var(--
 header,.nav{transition:transform .25s ease}
 .nav{padding-bottom:calc(8px + env(safe-area-inset-bottom))}
 body.readmode header{position:fixed;left:0;right:0;top:0}
-body.readmode main{padding-top:64px}
+body.readmode main{padding-top:64px;padding-left:max(var(--mg),env(safe-area-inset-left));padding-right:max(var(--mg),env(safe-area-inset-right))}
 body.readmode.immersive header{transform:translateY(-110%)}
 body.readmode.immersive .nav{transform:translateY(110%)}
 </style>
@@ -217,12 +223,18 @@ body.readmode.immersive .nav{transform:translateY(110%)}
   <div class="card">
     <b>읽기 화면</b>
     <label>배경</label>
-    <div class="row" id="themes"><button data-th="">밝게</button><button data-th="sepia">종이</button><button data-th="green">초록</button><button data-th="dark">어둡게</button></div>
+    <div class="row" id="themes" style="flex-wrap:wrap"><button data-th="">밝게</button><button data-th="sepia">종이</button><button data-th="green">초록</button><button data-th="dark">어둡게</button><button data-th="night">야간</button><button data-th="auto">자동</button></div>
+    <div class="muted" style="font-size:13px;margin-top:4px">자동: 폰이 라이트 모드면 종이, 다크 모드면 야간</div>
     <label>글꼴</label><select id="ff"><option value="'KoPubWorldBatang','Noto Serif KR',serif">KoPub 바탕 (명조)</option><option value="'KoPubWorldDotum',system-ui,sans-serif">KoPub 돋움</option><option value="'RIDIBatang','Noto Serif KR',serif">리디바탕 (전자책용 명조)</option><option value="'MaruBuri','Noto Serif KR',serif">마루 부리 (네이버 명조)</option><option value="'Pretendard',system-ui,sans-serif">프리텐다드 (고딕)</option><option value="'Noto Serif KR','Nanum Myeongjo',serif">폰 기본 명조</option><option value="system-ui,'Apple SD Gothic Neo','Malgun Gothic',sans-serif">폰 기본 고딕</option></select>
-    <div id="ffPrev" style="font-family:var(--ff);font-size:var(--fs);line-height:var(--lh);margin-top:8px;padding:10px;border:1px dashed var(--line);border-radius:8px">“린판은 청운종의 산문을 올려다보았다.” 바람이 불어 옷자락이 흩날렸다. 1234 ABC</div>
+    <div id="ffPrev" style="font-family:var(--ff);font-size:var(--fs);line-height:var(--lh);letter-spacing:var(--ls);word-break:keep-all;margin-top:8px;padding:10px;border:1px dashed var(--line);border-radius:8px">“린판은 청운종의 산문을 올려다보았다.” 바람이 불어 옷자락이 흩날렸다. 1234 ABC</div>
     <div class="muted">글꼴 파일은 처음 고를 때 한 번만 받아요 (0.2~0.8MB)</div>
     <label>글자 크기 <span id="fsV"></span></label><input id="fs" type="range" min="13" max="30">
     <label>줄 간격 <span id="lhV"></span></label><input id="lh" type="range" min="1.3" max="2.6" step="0.05">
+    <label>글자 간격 <span id="lsV"></span></label><input id="ls" type="range" min="-0.05" max="0.1" step="0.01">
+    <label>문단 간격 <span id="pgV"></span></label><input id="pg" type="range" min="0" max="2" step="0.1">
+    <label>좌우 여백 <span id="mgV"></span></label><input id="mg" type="range" min="8" max="40" step="2">
+    <button id="lookRec" style="width:100%;margin-top:12px">가독성 추천값으로</button>
+    <div class="muted" style="font-size:13px;margin-top:4px">크기 18px · 줄 간격 1.8 · 글자 간격 0 · 문단 간격 0.8em · 여백 20px (글꼴·배경은 그대로)</div>
   </div>
   <div class="card">
     <b>주소로 번역 (Cloudflare Worker 필요)</b>
@@ -277,12 +289,17 @@ const del=(st,k)=>req(tx(st,'readwrite').delete(k));
 const chaptersOf=async id=>(await req(tx('chapters').index('novel').getAll(id))).sort((a,b)=>a.no-b.no);
 
 /* ---------- 설정 (localStorage) ---------- */
-const S=Object.assign({apiKey:'',gptKey:'',gptModel:'gpt-6-luna',primary:'gpt',gemModels:'gemini-4-hydrogen, gemini-3.8-flash, gemini-3.6-flash',apiBase:'https://generativelanguage.googleapis.com',lowThink:true,theme:'',ff:"'KoPubWorldBatang','Noto Serif KR',serif",fs:18,lh:1.85,workerUrl:'',workerToken:'',novel:null,showOrig:false,srcLang:'자동 감지',lastBackup:0,prefetch:false},JSON.parse(localStorage.getItem('tr-settings')||'{}'));
+const S=Object.assign({apiKey:'',gptKey:'',gptModel:'gpt-6-luna',primary:'gpt',gemModels:'gemini-4-hydrogen, gemini-3.8-flash, gemini-3.6-flash',apiBase:'https://generativelanguage.googleapis.com',lowThink:true,theme:'',ff:"'KoPubWorldBatang','Noto Serif KR',serif",fs:18,lh:1.8,ls:0,pg:0.8,mg:20,workerUrl:'',workerToken:'',novel:null,showOrig:false,srcLang:'자동 감지',lastBackup:0,prefetch:false},JSON.parse(localStorage.getItem('tr-settings')||'{}'));
 // 예전 설정 정리 (Gemini 한 모델 → 모델 순서 목록, 자동 전환은 항상 켬)
 delete S.model;delete S.autoFallback;delete S.modelCache;delete S.liteDefault;
 if(/deepseek/i.test(S.apiBase))S.apiBase='https://generativelanguage.googleapis.com';
 const saveS=()=>localStorage.setItem('tr-settings',JSON.stringify(S));
-function applyLook(){document.body.className=S.theme;const r=document.documentElement.style;r.setProperty('--fs',S.fs+'px');r.setProperty('--lh',S.lh);r.setProperty('--ff',S.ff);
+const THEMES=['sepia','green','dark','night'],darkMQ=matchMedia('(prefers-color-scheme: dark)');
+darkMQ.addEventListener?.('change',()=>{if(S.theme==='auto')applyLook()});
+function applyLook(){const th=S.theme==='auto'?(darkMQ.matches?'night':'sepia'):S.theme,b=document.body.classList;THEMES.forEach(t=>b.toggle(t,t===th));
+  const r=document.documentElement.style;r.setProperty('--fs',S.fs+'px');r.setProperty('--lh',S.lh);r.setProperty('--ff',S.ff);r.setProperty('--ls',S.ls+'em');r.setProperty('--pg',S.pg+'em');r.setProperty('--mg',S.mg+'px');
+  document.querySelector('meta[name=theme-color]').content=getComputedStyle(document.body).getPropertyValue('--card').trim()||'#ffffff';   // 상단 상태 표시줄 색도 배경에 맞춤
+  $('#lsV').textContent=(+S.ls?(+S.ls>0?'+':'')+(+S.ls).toFixed(2)+'em':'0');$('#pgV').textContent=(+S.pg).toFixed(1)+'em';$('#mgV').textContent=S.mg+'px';
   $('#fsV').textContent=S.fs+'px';$('#lhV').textContent=S.lh;$$('#themes button').forEach(b=>b.classList.toggle('on',b.dataset.th===S.theme));$('#urlHint').textContent=S.workerUrl?'읽기 화면에서 [다음 화]를 누르면 다음 페이지도 자동으로 가져와 번역합니다.':'⚠ 설정 탭에서 Worker 주소를 먼저 넣어야 합니다.'}
 
 /* ---------- 탭 ---------- */
@@ -1291,7 +1308,8 @@ function syncSet(){S.primary=$('#primary').value;blocked.clear();for(const k of[
 function bindSet(){
   $('#primary').value=S.primary;$('#primary').onchange=e=>{S.primary=e.target.value;saveS();blocked.clear()};
   for(const k of['apiKey','gptKey','gptModel','gemModels','apiBase','workerUrl','workerToken','ff']){const e=$('#'+k);e.value=S[k];e.onchange=()=>{S[k]=e.value.trim();saveS();applyLook();if(/Key|Model|apiBase/.test(k))blocked.clear()}}   // 키·모델을 고치면 막힘 기록을 지움
-  for(const k of['fs','lh']){const e=$('#'+k);e.value=S[k];e.oninput=()=>{S[k]=+e.value;saveS();applyLook()}}
+  for(const k of['fs','lh','ls','pg','mg']){const e=$('#'+k);e.value=S[k];e.oninput=()=>{S[k]=+e.value;saveS();applyLook()}}
+  $('#lookRec').onclick=()=>{Object.assign(S,{fs:18,lh:1.8,ls:0,pg:0.8,mg:20});saveS();for(const k of['fs','lh','ls','pg','mg'])$('#'+k).value=S[k];applyLook();toast('가독성 추천값으로 바꿨어요')};
   $$('#themes button').forEach(b=>b.onclick=()=>{S.theme=b.dataset.th;saveS();applyLook()});
   $('#lowThink').checked=S.lowThink;$('#lowThink').onchange=e=>{S.lowThink=e.target.checked;saveS()};$('#modelsBtn').onclick=loadModels;
   $('#prefetch').checked=S.prefetch;$('#prefetch').onchange=e=>{S.prefetch=e.target.checked;saveS()};
@@ -1360,7 +1378,7 @@ $('#instBtn').onclick=async()=>{if(instEvt){instEvt.prompt();const r=await instE
 /* ---------- 버전·업데이트 확인 ----------
    APP_VER는 코드를 고쳐 올릴 때마다 바뀜(수정 날짜·시각, 한국 시간). 서버의 index.html을 캐시 없이 받아 APP_VER가 다르면 새로고침 안내.
    번역 중에는 자동으로 새로고침하지 않고, 사용자가 [새로고침]을 눌러도 번역이 끝난 뒤에만 함. */
-const APP_VER='2026-12-16 09:33';
+const APP_VER='2026-12-16 10:56';
 $('#verInfo').textContent=APP_VER;
 let swReg=null,newVer=null,lastChk=0;
 const working=()=>!!(busy||bulk||ahead||hanRun||toneRun||fillAbort||preBusy);
