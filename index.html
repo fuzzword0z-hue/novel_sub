@@ -102,6 +102,9 @@ body:has(textarea:focus,input:not([type]):focus,input[type=text]:focus,input[typ
 /* 표지 (제목 첫 글자 + 작품마다 다른 색) */
 .cv{border-radius:10px;display:grid;place-items:center;color:#fff;font-family:'Noto Serif KR','Nanum Myeongjo',serif;font-weight:700;flex:none;position:relative;overflow:hidden;text-shadow:0 1px 2px rgba(0,0,0,.25)}
 .cv::after{content:"";position:absolute;inset:0;background:linear-gradient(160deg,rgba(255,255,255,.22),transparent 45%,rgba(0,0,0,.18))}
+.cv.img{color:transparent;text-shadow:none}
+.cv.img::after{background:linear-gradient(160deg,rgba(255,255,255,.12),transparent 35%);box-shadow:inset 0 0 0 1px rgba(0,0,0,.08);border-radius:inherit}
+#novCover{cursor:pointer}
 .bar{height:4px;border-radius:4px;background:var(--sf2);overflow:hidden}.bar i{display:block;height:100%;background:var(--acc);border-radius:4px}
 /* 서재 홈 */
 .hero{background:var(--card);border-radius:22px;padding:14px;display:flex;gap:14px;box-shadow:var(--shadow);cursor:pointer}
@@ -278,8 +281,9 @@ input[type=checkbox]{width:18px;height:18px;flex:none;margin:0;padding:0;accent-
   <div id="chapterBox" class="hide">
     <div class="dhead"><button class="ib" id="libBack" aria-label="서재로"><svg class="ico"><use href="#i-back"/></svg></button>
       <button class="ib" id="novMoreBtn" data-menu aria-label="작품 메뉴"><svg class="ico"><use href="#i-more"/></svg></button>
-      <div class="menu hide" id="novMenu"><button id="renameNovel">작품 이름 변경</button><button id="delNovel" class="danger">작품 삭제</button></div></div>
-    <div class="dtop"><div class="cv" id="novCover"></div><div style="min-width:0;flex:1"><div class="tt" id="curNovelName"></div><div class="a" id="novSub"></div><div class="pills" id="novStats"></div></div></div>
+      <div class="menu hide" id="novMenu"><button id="coverBtn">표지 이미지 바꾸기</button><button id="coverDel" class="hide">기본 표지로 되돌리기</button><button id="renameNovel">작품 이름 변경</button><button id="delNovel" class="danger">작품 삭제</button></div></div>
+    <input type="file" id="coverFile" accept="image/*" class="hide">
+    <div class="dtop"><div class="cv" id="novCover" title="눌러서 표지 이미지 바꾸기"></div><div style="min-width:0;flex:1"><div class="tt" id="curNovelName"></div><div class="a" id="novSub"></div><div class="pills" id="novStats"></div></div></div>
     <div class="row" style="margin-bottom:18px"><button id="contBtn" class="pri" style="flex:2;min-width:0"><svg class="ico" style="width:13px;height:13px"><use href="#i-play"/></svg><span id="contLbl" style="overflow:hidden;text-overflow:ellipsis">이어 읽기</span></button><button id="firstBtn" style="flex:1">처음부터</button></div>
     <div class="seg" id="detSeg"><button data-s="list">회차</button><button data-s="tools">도구<i class="bdg hide" id="toolDot"></i></button><button data-s="tone">말투·메모</button></div>
     <div id="paneList">
@@ -511,9 +515,22 @@ $$('.menu').forEach(m=>m.addEventListener('click',e=>{if(e.target.closest('butto
 $('#novMoreBtn').onclick=()=>toggleMenu('#novMenu');$('#readMoreBtn').onclick=()=>toggleMenu('#readMenu');
 /* 표지: 제목 첫 글자 + 제목마다 정해지는 색 */
 const COVERS=[['#c4683d','#7a2e1c'],['#4a7899','#1f3a52'],['#6a8a52','#2f4527'],['#8a5a86','#4a2a4f'],['#3f8a86','#1d4a4c'],['#c09040','#7a5420'],['#6b7280','#374151'],['#c0646e','#7a2d3a']];
-function coverOf(n){const t=String(n?.title||'?').trim();let h=0;for(const ch of t)h=(h*31+ch.codePointAt(0))>>>0;const[a,b]=COVERS[h%COVERS.length];
+const COVER_RE=/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/;   // 백업에서 불러온 값도 이 모양일 때만 씀
+function coverOf(n){if(n?.cover&&COVER_RE.test(n.cover))return{bg:`url(${n.cover}) center/cover no-repeat`,ch:'',img:true};
+  const t=String(n?.title||'?').trim();let h=0;for(const ch of t)h=(h*31+ch.codePointAt(0))>>>0;const[a,b]=COVERS[h%COVERS.length];
   return{bg:`linear-gradient(150deg,${a},${b})`,ch:[...t.replace(/^[\s\[【(（《〈「『“"'·]+/,'')][0]||'?'}}
-const coverHTML=n=>{const c=coverOf(n);return`<div class="cv" style="background:${c.bg}">${esc(c.ch)}</div>`};
+const coverHTML=n=>{const c=coverOf(n);return`<div class="cv${c.img?' img':''}" style="background:${c.bg}">${esc(c.ch)}</div>`};
+/* 표지 이미지: 고른 그림을 표지 비율(5:7)로 가운데(살짝 위쪽 기준)를 잘라 330×462 JPEG로 줄여 작품에 저장 (약 30~50KB, 백업에도 들어감) */
+async function makeCover(file){const url=URL.createObjectURL(file);
+  try{const img=new Image();img.src=url;await img.decode();const iw=img.naturalWidth,ih=img.naturalHeight;if(!iw||!ih)throw new Error('빈 이미지');
+    const R=5/7;let sw=iw,sh=ih,sx=0,sy=0;if(iw/ih>R){sw=ih*R;sx=(iw-sw)/2}else{sh=iw/R;sy=(ih-sh)*0.3}
+    const W=330,H=462,cv=document.createElement('canvas');cv.width=W;cv.height=H;const g=cv.getContext('2d');g.imageSmoothingQuality='high';
+    g.drawImage(img,sx,sy,sw,sh,0,0,W,H);return cv.toDataURL('image/jpeg',0.86)}
+  finally{URL.revokeObjectURL(url)}}
+$('#coverBtn').onclick=$('#novCover').onclick=()=>{if(!novel)return;if(working()){toast('번역이 끝난 뒤 표지를 바꿔 주세요');return}$('#coverFile').click()};
+$('#coverFile').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f||!novel)return;
+  try{novel.cover=await makeCover(f);await put('novels',novel);renderLib();toast('표지를 바꿨어요')}catch(err){toast('이미지를 읽지 못했어요 ('+err.message+')',4000)}};
+$('#coverDel').onclick=async()=>{if(!novel?.cover)return;delete novel.cover;await put('novels',novel);renderLib();toast('기본 표지로 되돌렸어요')};
 function ago(t){if(!t)return'';const a=new Date(t),n=new Date(),d=Math.round((new Date(n.getFullYear(),n.getMonth(),n.getDate())-new Date(a.getFullYear(),a.getMonth(),a.getDate()))/864e5);
   return d<=0?'오늘':d===1?'어제':d<7?d+'일 전':d<30?Math.floor(d/7)+'주 전':d<365?Math.floor(d/30)+'달 전':Math.floor(d/365)+'년 전'}
 const recent=n=>Math.max(n.last?.t||0,n.updated||0);
@@ -542,7 +559,7 @@ async function renderLib(){
   $('#libHome').classList.toggle('hide',libView!=='home');$('#chapterBox').classList.toggle('hide',libView!=='detail');
   if(libView==='home')return renderHome(ns);
   closeMenus();
-  const cvr=coverOf(novel);$('#novCover').style.background=cvr.bg;$('#novCover').textContent=cvr.ch;
+  const cvr=coverOf(novel);$('#novCover').style.background=cvr.bg;$('#novCover').textContent=cvr.ch;$('#novCover').classList.toggle('img',!!cvr.img);$('#coverDel').classList.toggle('hide',!cvr.img);
   $('#curNovelName').textContent=novel.title;
   const cs=await chaptersOf(novel.id);
   toneBoxRender(cs);
@@ -1660,7 +1677,7 @@ $('#instBtn').onclick=async()=>{if(instEvt){instEvt.prompt();const r=await instE
 /* ---------- 버전·업데이트 확인 ----------
    APP_VER는 코드를 고쳐 올릴 때마다 바뀜(수정 날짜·시각, 한국 시간). 서버의 index.html을 캐시 없이 받아 APP_VER가 다르면 새로고침 안내.
    번역 중에는 자동으로 새로고침하지 않고, 사용자가 [새로고침]을 눌러도 번역이 끝난 뒤에만 함. */
-const APP_VER='2026-12-16 11:34';
+const APP_VER='2026-12-16 14:26';
 $('#verInfo').textContent=APP_VER;
 let swReg=null,newVer=null,lastChk=0;
 const working=()=>!!(busy||bulk||ahead||hanRun||toneRun||fillAbort||preBusy);
