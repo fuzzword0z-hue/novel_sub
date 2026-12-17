@@ -480,6 +480,7 @@ input[type=checkbox]{width:18px;height:18px;flex:none;margin:0;padding:0;accent-
     <label>좌우 여백 <span id="mgV"></span></label><input id="mg" type="range" min="8" max="40" step="2">
     <div class="srow" style="margin-top:14px"><span>읽는 동안 화면 켜 두기<small>10분 동안 손대지 않으면 다시 꺼질 수 있어요</small></span><input type="checkbox" class="tg" id="wake"></div>
     <div class="srow"><span>눌러서 한 화면씩 넘기기<small>화면 아래쪽을 누르면 다음 화면, 위쪽은 이전 화면, 가운데는 메뉴</small></span><input type="checkbox" class="tg" id="tapPage"></div>
+    <div class="srow fsrow"><span>읽을 때 전체 화면<small>위 시계 줄과 아래 버튼 줄까지 숨겨요. 화면 가장자리에서 밀면 잠깐 나타나요 (안드로이드)</small></span><input type="checkbox" class="tg" id="fullRead"></div>
     <button id="lookRec" style="width:100%;margin-top:12px">가독성 추천값으로</button>
     <div class="muted" style="font-size:13px;margin-top:6px">크기 18px · 줄 간격 1.8 · 글자 간격 0 · 문단 간격 0.8em · 여백 20px (글꼴·배경은 그대로)</div>
   </div>
@@ -518,6 +519,7 @@ input[type=checkbox]{width:18px;height:18px;flex:none;margin:0;padding:0;accent-
   <div class="srow col"><span>글꼴</span><div class="fchips" id="aaFf"></div></div>
   <div class="srow"><span>화면 켜 두기<small>10분 동안 손대지 않으면 꺼질 수 있어요</small></span><input type="checkbox" class="tg" id="aaWake"></div>
   <div class="srow"><span>눌러서 넘기기<small>아래쪽 누르면 다음 화면 · 위쪽은 이전 화면</small></span><input type="checkbox" class="tg" id="aaTap"></div>
+  <div class="srow fsrow"><span>전체 화면<small>위 시계 줄·아래 버튼 줄까지 숨김</small></span><input type="checkbox" class="tg" id="aaFull"></div>
   <button id="aaMore" style="width:100%;margin-top:6px;background:none;color:var(--sub);font-weight:500;font-size:14px">글자·문단 간격, 여백 등 자세한 설정 ›</button>
 </div>
 <div id="selBar" class="hide"><button id="selTerm">용어 등록</button><button id="selPara">문단 메뉴</button></div>
@@ -592,7 +594,7 @@ let tab='lib',libView='home',detSeg='list';
 function show(t){tab=t;document.body.classList.toggle('readmode',t==='read');setBars(true);closeMenus();closeSheet();
   $$('main>section').forEach(s=>s.classList.toggle('hide',s.id!==t));$$('#tabbar button').forEach(b=>b.classList.toggle('on',b.dataset.tab===t));
   $('#readNav').classList.toggle('hide',t!=='read');
-  if(t==='lib')renderLib();if(t==='glo'){gloNv=novel?.id||gloNv;renderGlo()}if(t==='tr')prepTr();if(t==='read'&&!curCh&&!busy)openLast();miniUI();window.scrollTo(0,0);if(t==='read')wakePoke();else wakeUI()}
+  if(t==='lib')renderLib();if(t==='glo'){gloNv=novel?.id||gloNv;renderGlo()}if(t==='tr')prepTr();if(t==='read'&&!curCh&&!busy)openLast();miniUI();window.scrollTo(0,0);if(t==='read'){wakePoke();fsEnter()}else{wakeUI();fsSkip=false;fsExit()}}
 $$('#tabbar button').forEach(b=>b.onclick=()=>{if(b.dataset.tab==='lib'&&tab==='lib'&&libView!=='home'){libView='home';renderLib();window.scrollTo(0,0);return}show(b.dataset.tab)});   // 서재 탭을 한 번 더 누르면 서재 홈으로
 /* 팝업 메뉴(⋯): 바깥을 누르면 닫힘. 그 누름은 글 탭(메뉴 숨기기)으로 치지 않음 */
 function closeMenus(){let n=0;$$('.menu').forEach(m=>{if(!m.classList.contains('hide')){m.classList.add('hide');n++}});return n}
@@ -1203,7 +1205,7 @@ window.addEventListener('scroll',()=>{if(tab!=='read')return;saveProgress();read
   lastY=y},{passive:true});
 $('main').addEventListener('click',e=>{
   if(tab!=='read'||e.menuClosed||e.target.closest('button,a,input,textarea,select,.card,#readNav')||String(getSelection()).length)return;
-  wakePoke();
+  wakePoke();fsEnter();
   if(S.tapPage&&curCh&&!liveAbort){const y=e.clientY,h=innerHeight;if(y>h*0.67)return pageBy(1);if(y<h*0.25)return pageBy(-1)}
   setBars(document.body.classList.contains('immersive'));
   if(!S.tapHint){S.tapHint=true;saveS()}});
@@ -1220,7 +1222,26 @@ function wakeUI(){const want=!!S.wake&&tab==='read'&&document.visibilityState===
 function wakePoke(){wakeAt=Date.now();if(S.wake&&!wakeL)wakeUI()}
 setInterval(wakeUI,60000);
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&tab==='read')wakeAt=Date.now();wakeUI()});
-function syncToggles(){$('#wake').checked=$('#aaWake').checked=!!S.wake;$('#tapPage').checked=$('#aaTap').checked=!!S.tapPage}
+function syncToggles(){$('#wake').checked=$('#aaWake').checked=!!S.wake;$('#tapPage').checked=$('#aaTap').checked=!!S.tapPage;$('#fullRead').checked=$('#aaFull').checked=fullOn()}
+/* ---------- 읽는 동안 전체 화면 ----------
+   안드로이드(크롬·삼성 인터넷)는 위 시계 줄과 아래 버튼 줄까지 숨겨짐. 아이폰은 지원하지 않아 스위치를 숨김.
+   설치한 앱으로 열면 처음부터 켜짐, 브라우저에선 꺼짐(스위치로 바꿀 수 있음).
+   읽기 화면에 들어갈 때 켜고 나오면 끔. 사용자가 뒤로 가기 등으로 직접 풀면 이번에 읽는 동안은 다시 켜지 않음.
+   다른 앱에 갔다 오면 풀리는데, 그땐 글을 한 번 누르면 다시 켜짐 (전체 화면은 누름이 있어야만 켤 수 있음) */
+const FS_OK=!!document.documentElement.requestFullscreen&&document.fullscreenEnabled!==false;
+const IS_APP=matchMedia('(display-mode: standalone)').matches||matchMedia('(display-mode: fullscreen)').matches;
+const fullOn=()=>FS_OK&&(S.fullRead??IS_APP);
+let fsMine=false,fsSkip=false;
+function fsEnter(){if(!fullOn()||fsSkip||tab!=='read'||document.fullscreenElement)return;
+  if(navigator.userActivation&&!navigator.userActivation.isActive)return;   // 누름 없이 부르면 브라우저가 거절
+  document.documentElement.requestFullscreen({navigationUI:'hide'}).then(()=>{fsMine=true}).catch(()=>{})}
+function fsExit(){if(document.fullscreenElement&&fsMine){fsMine=false;document.exitFullscreen().catch(()=>{})}}
+document.addEventListener('fullscreenchange',()=>{if(document.fullscreenElement)return;
+  if(fsMine&&tab==='read')setTimeout(()=>{if(document.visibilityState==='visible')fsSkip=true},400);   // 화면이 보이는 채로 풀림 = 사용자가 직접 품
+  fsMine=false});
+if(!FS_OK)$$('.fsrow').forEach(r=>r.classList.add('hide'));
+for(const id of['fullRead','aaFull'])$('#'+id).onchange=e=>{S.fullRead=e.target.checked;saveS();syncToggles();
+  if(S.fullRead){fsSkip=false;fsEnter()}else fsExit()};
 for(const id of['wake','aaWake'])$('#'+id).onchange=e=>{S.wake=e.target.checked;saveS();syncToggles();wakeAt=Date.now();wakeUI();
   if(S.wake&&!navigator.wakeLock)toast('이 브라우저는 화면 켜 두기를 지원하지 않아요',4000)};
 for(const id of['tapPage','aaTap'])$('#'+id).onchange=e=>{S.tapPage=e.target.checked;saveS();syncToggles();
@@ -1955,7 +1976,7 @@ $('#instBtn').onclick=async()=>{if(instEvt){instEvt.prompt();const r=await instE
 /* ---------- 버전·업데이트 확인 ----------
    APP_VER는 코드를 고쳐 올릴 때마다 바뀜(수정 날짜·시각, 한국 시간). 서버의 index.html을 캐시 없이 받아 APP_VER가 다르면 새로고침 안내.
    번역 중에는 자동으로 새로고침하지 않고, 사용자가 [새로고침]을 눌러도 번역이 끝난 뒤에만 함. */
-const APP_VER='2026-12-17 00:42';
+const APP_VER='2026-12-17 12:16';
 $('#verInfo').textContent=APP_VER;
 let swReg=null,newVer=null,lastChk=0;
 const working=()=>!!(busy||bulk||ahead||hanRun||toneRun||fillAbort||preBusy);
