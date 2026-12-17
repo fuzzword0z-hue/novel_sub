@@ -304,6 +304,7 @@ input[type=checkbox]{width:18px;height:18px;flex:none;margin:0;padding:0;accent-
 <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16v4zM14 6l4 4"/></symbol>
 <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a1 1 0 0 1 1-1h10"/></symbol>
 <symbol id="i-bm" viewBox="0 0 24 24"><path d="M6 3h12v18l-6-4.5L6 21z"/></symbol>
+<symbol id="i-ebook" viewBox="0 0 24 24"><rect x="5" y="2.5" width="14" height="19" rx="2.5"/><path d="M9 7.5h6M9 11h6M9 14.5h4"/></symbol>
 </defs></svg>
 <div id="readProg"><i></i></div>
 <div id="readTop">
@@ -326,7 +327,7 @@ input[type=checkbox]{width:18px;height:18px;flex:none;margin:0;padding:0;accent-
   <div id="chapterBox" class="hide">
     <div class="dhead"><button class="ib" id="libBack" aria-label="서재로"><svg class="ico"><use href="#i-back"/></svg></button>
       <button class="ib" id="novMoreBtn" data-menu aria-label="작품 메뉴"><svg class="ico"><use href="#i-more"/></svg></button>
-      <div class="menu hide" id="novMenu"><button id="coverBtn">표지 이미지 바꾸기</button><button id="coverDel" class="hide">기본 표지로 되돌리기</button><button id="renameNovel">작품 이름 변경</button><button id="delNovel" class="danger">작품 삭제</button></div></div>
+      <div class="menu hide" id="novMenu"><button id="coverBtn">표지 이미지 바꾸기</button><button id="coverDel" class="hide">기본 표지로 되돌리기</button><button id="epubMenu">전자책 파일(EPUB) 만들기</button><button id="renameNovel">작품 이름 변경</button><button id="delNovel" class="danger">작품 삭제</button></div></div>
     <input type="file" id="coverFile" accept="image/*" class="hide">
     <div class="dtop"><div class="cv" id="novCover" title="눌러서 표지 이미지 바꾸기"></div><div style="min-width:0;flex:1"><div class="tt" id="curNovelName"></div><div class="a" id="novSub"></div><div class="pills" id="novStats"></div></div></div>
     <div class="row" style="margin-bottom:18px"><button id="contBtn" class="pri" style="flex:2;min-width:0"><svg class="ico" style="width:13px;height:13px"><use href="#i-play"/></svg><span id="contLbl" style="overflow:hidden;text-overflow:ellipsis">이어 읽기</span></button><button id="firstBtn" style="flex:1">처음부터</button></div>
@@ -365,6 +366,15 @@ input[type=checkbox]{width:18px;height:18px;flex:none;margin:0;padding:0;accent-
         <div class="muted" id="toneInfo" style="margin-top:8px"></div>
         <div class="row" style="margin-top:10px"><button id="toneGo" class="pri">말투 다듬기 시작</button><button id="toneStop" class="hide">중지</button></div>
         <div id="toneStat" class="stat"></div></div></details>
+      <details id="epubBox" class="tool fold hide"><summary><span class="ic"><svg class="ico"><use href="#i-ebook"/></svg></span><span class="tx"><b>전자책 파일(EPUB) 만들기</b><small>이북리더기 기본 뷰어에서 목차로 읽기</small></span></summary><div class="tb">
+        <div class="muted" id="epubInfo"></div>
+        <div class="nums"><select id="epubFrom" style="flex:1;min-width:0"></select><span>부터</span></div>
+        <div class="nums"><select id="epubTo" style="flex:1;min-width:0"></select><span>까지</span></div>
+        <div class="chips hide" id="epubChips" style="margin-top:10px"><button id="epubAll">전체</button><button id="epubNew"></button></div>
+        <div class="row" style="margin-top:12px"><button id="epubGo" class="pri">EPUB 만들기</button><button id="epubShare" class="hide">다른 앱으로 보내기</button></div>
+        <div id="epubStat" class="stat"></div>
+        <div class="muted" style="margin-top:12px;font-size:12.5px;line-height:1.6"><b>이북리더기로 옮기기</b><br>· 파일은 폰의 [다운로드] 폴더에 저장돼요.<br>· 구글 드라이브나 메일, 카카오톡 '나와의 채팅'에 올린 뒤 리더기에서 받아 열거나, USB로 컴퓨터를 거쳐 리더기 저장공간에 복사해요.<br>· 새 장이 생기면 다시 만들어 예전 파일을 지우고 넣으면 돼요. 새로 생긴 장만 따로 만들 수도 있어요.</div>
+      </div></details>
     </div>
     <div id="paneTone" class="hide">
       <div class="card"><b>대사 말투 규칙</b>
@@ -709,6 +719,7 @@ async function renderLib(){
   $('#hanCnt').textContent=hn;$('#hanCnt').classList.toggle('hide',!hn);
   if(!hanRun)$('#hanInfo').textContent=`${hc.length}개 화에서 한자가 그대로 남은 문단 ${hn}개를 찾았어요. 그 문단만 다시 번역하니 비용은 아주 적어요.`;
   aheadUI(cs);
+  epubUI(cs,chaps,cv);
   $$('#chapterList .item').forEach(e=>e.onclick=()=>openCh(e.dataset.id));
   // 이어 읽기 / 처음부터
   $('#contLbl').textContent=novel.last?((novel.last.lb||readName)?`${novel.last.lb||readName} 이어 읽기`:'이어 읽기'):'첫 화부터 읽기';
@@ -1976,6 +1987,181 @@ $('#testBtn').onclick=async()=>{
     if(g||m)toast(`번역은 ${first?first.model:'(없음)'}부터 시도해요`,3500);else toast('연결된 API가 없어요. 결과 칸의 안내를 확인하세요',4000)}
   finally{btn.disabled=false}};
 
+/* ---------- 전자책(EPUB) 만들기 ----------
+   이북리더기 기본 뷰어용. 회차 목록이 장 기준이면 장마다, 아니면 화마다 한 꼭지(목차 한 줄).
+   번역이 빠진 문단은 원문을 회색으로 넣음. ZIP은 브라우저에서 직접 만듦(mimetype 맨 앞·무압축, 나머지는 되면 deflate) */
+const CRC_T=(()=>{const t=new Uint32Array(256);for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;t[n]=c>>>0}return t})();
+function crc32(u){let c=~0;for(let i=0;i<u.length;i++)c=CRC_T[(c^u[i])&255]^(c>>>8);return(~c)>>>0}
+async function deflateRaw(u){if(typeof CompressionStream!=='function')return null;
+  try{return new Uint8Array(await new Response(new Blob([u]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer())}catch{return null}}
+async function makeZip(files,type){const enc=new TextEncoder(),parts=[],cd=[];let off=0;const d=new Date();
+  const tm=(d.getHours()<<11)|(d.getMinutes()<<5)|(d.getSeconds()>>1),dt=((d.getFullYear()-1980)<<9)|((d.getMonth()+1)<<5)|d.getDate();
+  for(const f of files){const name=enc.encode(f.name),data=typeof f.data==='string'?enc.encode(f.data):f.data,crc=crc32(data);
+    let body=data,method=0;if(!f.store){const z=await deflateRaw(data);if(z&&z.length<data.length){body=z;method=8}}
+    const h=new DataView(new ArrayBuffer(30));
+    [[0,0x04034b50,4],[4,20],[6,0],[8,method],[10,tm],[12,dt],[14,crc,4],[18,body.length,4],[22,data.length,4],[26,name.length],[28,0]].forEach(([o,v,w])=>w===4?h.setUint32(o,v,true):h.setUint16(o,v,true));
+    const c=new DataView(new ArrayBuffer(46));
+    [[0,0x02014b50,4],[4,20],[6,20],[8,0],[10,method],[12,tm],[14,dt],[16,crc,4],[20,body.length,4],[24,data.length,4],[28,name.length],[42,off,4]].forEach(([o,v,w])=>w===4?c.setUint32(o,v,true):c.setUint16(o,v,true));
+    parts.push(new Uint8Array(h.buffer),name,body);cd.push(new Uint8Array(c.buffer),name);off+=30+name.length+body.length}
+  const cdSize=cd.reduce((a,b)=>a+b.length,0),e=new DataView(new ArrayBuffer(22));
+  e.setUint32(0,0x06054b50,true);e.setUint16(8,files.length,true);e.setUint16(10,files.length,true);e.setUint32(12,cdSize,true);e.setUint32(16,off,true);
+  return new Blob([...parts,...cd,new Uint8Array(e.buffer)],{type})}
+const xmlTx=s=>esc(String(s??'').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g,''));
+/* 목차 한 줄씩: {key,label,tag,items[{ko,src}]} */
+function epubUnits(cs,nv,chaps,cv){
+  if(cv)return chaps.map((ch,k)=>({key:'v:'+ch.key,label:chapLabel(ch),tag:chapTag(ch,k),items:ch.items.map(it=>({ko:it.ko,src:it.c.paras?it.src:''}))}));
+  return cs.map(c=>{const st=pageTitle(c,nv);
+    return{key:c.id,label:`${c.no}화${st?' '+st:''}`,tag:c.no+'화',
+      items:c.paras?c.src.split('\n').map((o,i)=>({ko:c.paras[i]||'',src:o})):(c.ko||'').split(/\n+/).filter(t=>t.trim()).map(t=>({ko:t,src:''}))}})}
+function chapTag(ch,k){const l=chapLabel(ch),m=l.match(/^제\s*(\d+)\s*(장|절|화|회|권|부)/);
+  return m?m[1]+m[2]:ch.num!=null?ch.num+'장':!ch.head?'앞부분':[...l].length>10?[...l].slice(0,10).join('')+'…':l}
+function epubPara(it){const t=(it.ko||'').trim(),o=(it.src||'').trim();
+  if(t)return isTrivial(t)?`<p class="sep">${xmlTx(t)}</p>`:`<p>${xmlTx(t)}</p>`;
+  if(!o)return'';return isTrivial(o)?`<p class="sep">${xmlTx(o)}</p>`:`<p class="o">${xmlTx(o)}</p>`}
+const epubDoc=(title,body,bodyAttr='')=>`<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" xml:lang="ko" lang="ko">
+<head><meta charset="utf-8"/><title>${xmlTx(title)}</title><link rel="stylesheet" type="text/css" href="style.css"/></head>
+<body${bodyAttr}>
+${body}
+</body>
+</html>`;
+const EPUB_CSS=`body{margin:0;padding:0 1%;line-height:1.75;word-break:keep-all;overflow-wrap:break-word}
+h1{font-size:1.5em;line-height:1.4;text-align:center;margin:30% 0 1em;font-weight:bold}
+h2{font-size:1.2em;line-height:1.45;text-align:center;margin:1.2em 0 1.8em;font-weight:bold;page-break-after:avoid}
+p{margin:0 0 .8em;text-indent:0}
+p.sep{text-align:center;margin:1.2em 0}
+p.o{color:#666;font-size:.9em}
+p.sub{text-align:center;color:#555;font-size:.9em;margin:0 0 .4em}
+p.note{color:#555;font-size:.85em;margin-top:3em}
+body.cover{margin:0;padding:0;text-align:center}
+body.cover svg{display:block;width:100%;height:100%}
+nav ol{list-style:none;padding:0;margin:0}
+nav li{margin:0 0 .5em}
+`;
+/* 표지: 작품에 넣은 그림이 있으면 그것, 없으면 앱 표지 색에 제목을 써서 만듦 */
+async function epubCover(nv,sub){
+  if(nv.cover&&COVER_RE.test(nv.cover)){const m=nv.cover.match(/^data:image\/(\w+);base64,(.*)$/),b=atob(m[2]),u=new Uint8Array(b.length);
+    for(let i=0;i<b.length;i++)u[i]=b.charCodeAt(i);
+    const img=new Image();img.src=nv.cover;await img.decode().catch(()=>{});
+    return{href:'cover.'+(m[1]==='jpeg'?'jpg':m[1]),type:'image/'+m[1],data:u,w:img.naturalWidth||330,h:img.naturalHeight||462}}
+  const W=600,H=840,cv=document.createElement('canvas');cv.width=W;cv.height=H;const g=cv.getContext('2d');
+  const[a,b]=coverOf({title:nv.title}).bg.match(/#[0-9a-f]{6}/gi)||['#3f8a86','#1d4a4c'];
+  const gr=g.createLinearGradient(0,0,W*0.55,H);gr.addColorStop(0,a);gr.addColorStop(1,b);g.fillStyle=gr;g.fillRect(0,0,W,H);
+  g.strokeStyle='rgba(255,255,255,.55)';g.lineWidth=3;g.strokeRect(30,30,W-60,H-60);
+  const ff=getComputedStyle(document.body).fontFamily||'sans-serif',title=String(nv.title||'').trim()||'제목 없음';
+  const wrap=(px,max)=>{g.font=`600 ${px}px ${ff}`;const lines=[];let cur='';
+    for(const tok of title.split(/(\s+)/)){const t=cur+tok;if(g.measureText(t).width<=max||!cur.trim()){cur=t;continue}lines.push(cur.trim());cur=tok.trimStart()}
+    if(cur.trim())lines.push(cur.trim());
+    const out=[];for(const l of lines){let c='';for(const ch of l){if(c&&g.measureText(c+ch).width>max){out.push(c);c=ch}else c+=ch}if(c)out.push(c)}return out};
+  let px=84,lines=wrap(px,W-140);while((lines.length>4||lines.length*px*1.3>H*0.5)&&px>34){px-=6;lines=wrap(px,W-140)}
+  g.fillStyle='#fff';g.textAlign='center';g.textBaseline='middle';const lh=px*1.3,y0=H*0.42-(lines.length-1)*lh/2;
+  lines.forEach((l,i)=>g.fillText(l,W/2,y0+i*lh));
+  if(sub){g.font=`400 28px ${ff}`;g.fillStyle='rgba(255,255,255,.85)';g.fillText(sub,W/2,H-110)}
+  const blob=await new Promise(r=>cv.toBlob(r,'image/jpeg',0.9));
+  return{href:'cover.jpg',type:'image/jpeg',data:new Uint8Array(await blob.arrayBuffer()),w:W,h:H}}
+async function makeEpub(nv,units,a,b,unit){const sel=units.slice(a,b+1),full=a===0&&b===units.length-1;
+  const rng=sel.length===1?sel[0].tag:`${sel[0].tag} ~ ${sel[sel.length-1].tag}`;
+  const title=full?nv.title:`${nv.title} (${rng})`,id=`urn:novel-tr:${nv.id}${full?'':':'+sel[0].key+':'+sel[sel.length-1].key}`;
+  const now=new Date(),fname=n=>'c'+String(n).padStart(4,'0')+'.xhtml';let miss=0;
+  const cover=await epubCover(nv,rng);
+  const files=[{name:'mimetype',data:'application/epub+zip',store:true},
+    {name:'META-INF/container.xml',data:'<?xml version="1.0" encoding="utf-8"?>\n<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>'},
+    {name:'OEBPS/style.css',data:EPUB_CSS},
+    {name:'OEBPS/'+cover.href,data:cover.data,store:true},
+    {name:'OEBPS/cover.xhtml',data:epubDoc('표지',`<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" version="1.1" width="100%" height="100%" viewBox="0 0 ${cover.w} ${cover.h}" preserveAspectRatio="xMidYMid meet"><image width="${cover.w}" height="${cover.h}" xlink:href="${cover.href}"/></svg>`,' class="cover" epub:type="cover"')}];
+  const secs=sel.map((u,k)=>{const body=u.items.map(it=>{const p=epubPara(it);if(p.startsWith('<p class="o"'))miss++;return p}).filter(Boolean).join('\n');
+    return{name:'OEBPS/'+fname(k+1),data:epubDoc(u.label,`<section epub:type="chapter">\n<h2>${xmlTx(u.label)}</h2>\n${body}\n</section>`)}});
+  const span=sel.length===1?sel[0].label:`${sel[0].label} ~ ${sel[sel.length-1].label}`;
+  files.push({name:'OEBPS/title.xhtml',data:epubDoc(nv.title,`<h1>${xmlTx(nv.title)}</h1>\n<p class="sub">${xmlTx(span)}</p>\n<p class="sub">${sel.length}${unit} · ${now.getFullYear()}년 ${now.getMonth()+1}월 ${now.getDate()}일 만듦</p>${miss?`\n<p class="note">회색 글씨는 번역이 빠져 원문을 그대로 넣은 문단이에요 (${miss}개).</p>`:''}`)});
+  files.push(...secs);
+  const toc=sel.map((u,k)=>`<li><a href="${fname(k+1)}">${xmlTx(u.label)}</a></li>`).join('\n');
+  files.push({name:'OEBPS/nav.xhtml',data:`<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" xml:lang="ko" lang="ko">
+<head><meta charset="utf-8"/><title>목차</title><link rel="stylesheet" type="text/css" href="style.css"/></head>
+<body>
+<nav epub:type="toc" id="toc"><h2>목차</h2>
+<ol>
+${toc}
+</ol>
+</nav>
+<nav epub:type="landmarks" hidden=""><ol><li><a epub:type="cover" href="cover.xhtml">표지</a></li><li><a epub:type="bodymatter" href="${fname(1)}">본문</a></li></ol></nav>
+</body>
+</html>`});
+  files.push({name:'OEBPS/toc.ncx',data:`<?xml version="1.0" encoding="utf-8"?>
+<ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1" xml:lang="ko">
+<head><meta name="dtb:uid" content="${xmlTx(id)}"/><meta name="dtb:depth" content="1"/><meta name="dtb:totalPageCount" content="0"/><meta name="dtb:maxPageNumber" content="0"/></head>
+<docTitle><text>${xmlTx(title)}</text></docTitle>
+<navMap>
+${sel.map((u,k)=>`<navPoint id="n${k+1}" playOrder="${k+1}"><navLabel><text>${xmlTx(u.label)}</text></navLabel><content src="${fname(k+1)}"/></navPoint>`).join('\n')}
+</navMap>
+</ncx>`});
+  const xh=(id,href,props)=>`<item id="${id}" href="${href}" media-type="application/xhtml+xml"${props?` properties="${props}"`:''}/>`;
+  files.push({name:'OEBPS/content.opf',data:`<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="bid" xml:lang="ko">
+<metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+<dc:identifier id="bid">${xmlTx(id)}</dc:identifier>
+<dc:title>${xmlTx(title)}</dc:title>
+<dc:language>ko</dc:language>
+<meta property="dcterms:modified">${now.toISOString().replace(/\.\d+Z$/,'Z')}</meta>
+<meta name="cover" content="cover-img"/>
+</metadata>
+<manifest>
+${xh('nav','nav.xhtml','nav')}
+<item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>
+<item id="css" href="style.css" media-type="text/css"/>
+<item id="cover-img" href="${cover.href}" media-type="${cover.type}" properties="cover-image"/>
+${xh('cover','cover.xhtml','svg')}
+${xh('title','title.xhtml')}
+${sel.map((u,k)=>xh('c'+(k+1),fname(k+1))).join('\n')}
+</manifest>
+<spine toc="ncx">
+<itemref idref="cover" linear="yes"/>
+<itemref idref="title"/>
+${sel.map((u,k)=>`<itemref idref="c${k+1}"/>`).join('\n')}
+</spine>
+<guide><reference type="cover" title="표지" href="cover.xhtml"/></guide>
+</package>`});
+  // mimetype은 맨 앞이어야 함 (이미 첫 항목)
+  const blob=await makeZip(files,'application/epub+zip');
+  const safe=s=>s.replace(/[\\/:*?"<>|\u0000-\u001f]/g,'_').replace(/\s+/g,' ').trim().slice(0,80)||'novel';
+  return{blob,name:safe(full?nv.title:`${nv.title} ${rng.replace(/\s/g,'')}`)+'.epub',count:sel.length,miss,last:sel[sel.length-1]}}
+function saveBlob(blob,name){const a=document.createElement('a'),u=URL.createObjectURL(blob);a.href=u;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),60000)}
+const fmtSize=n=>n<1024*1024?Math.max(1,Math.round(n/1024))+'KB':(n/1024/1024).toFixed(1)+'MB';
+let epubBusy=false,epubU=null,epubFile=null;
+function epubUI(cs,chaps,cv){$('#epubBox').classList.toggle('hide',!cs.length);if(!cs.length||epubBusy)return;
+  const units=epubUnits(cs,novel,chaps,cv),unit=cv?'장':'화',n=units.length,sig=novel.id+'|'+unit+'|'+units.map(u=>u.key).join(',');
+  const fs=$('#epubFrom'),ts=$('#epubTo');
+  if(epubU?.sig!==sig){const keep=epubU&&epubU.nv===novel.id&&epubU.unit===unit,fk=keep?epubU.units[+fs.value]?.key:null,tk=keep?epubU.units[+ts.value]?.key:null,wasEnd=keep&&+ts.value===epubU.units.length-1;
+    const opts=units.map((u,k)=>`<option value="${k}">${esc(u.label)}</option>`).join('');fs.innerHTML=opts;ts.innerHTML=opts;
+    const fi=fk?units.findIndex(u=>u.key===fk):-1,ti=tk&&!wasEnd?units.findIndex(u=>u.key===tk):-1;
+    fs.value=String(fi>=0?fi:0);ts.value=String(ti>=0?ti:n-1);
+    if(epubU?.nv!==novel.id){$('#epubStat').textContent='';$('#epubShare').classList.add('hide');epubFile=null}}
+  epubU={sig,nv:novel.id,unit,units};
+  const ex=novel.epub,lastK=ex?units.findIndex(u=>u.key===ex.key):-1;
+  $('#epubInfo').textContent=`회차 목록 보기(${cv?'장 기준':'사이트 페이지'})대로 ${unit}마다 목차 한 줄씩 만들어요 (모두 ${n}${unit}).`+(ex?` 지난번 파일: ${ago(ex.t)}, ${ex.lb}까지.`:'');
+  const fresh=lastK>=0&&lastK<n-1?n-1-lastK:0;
+  $('#epubNew').textContent=fresh?`새로 생긴 ${fresh}${unit}만`:'';$('#epubNew').classList.toggle('hide',!fresh);
+  $('#epubChips').classList.toggle('hide',!fresh);
+  $('#epubAll').onclick=()=>{fs.value='0';ts.value=String(n-1);epubChipOn()};
+  $('#epubNew').onclick=()=>{fs.value=String(lastK+1);ts.value=String(n-1);epubChipOn()};
+  epubChipOn()}
+function epubChipOn(){if(!epubU)return;const n=epubU.units.length,f=+$('#epubFrom').value,t=+$('#epubTo').value,lastK=novel?.epub?epubU.units.findIndex(u=>u.key===novel.epub.key):-1;
+  $('#epubAll').classList.toggle('on',f===0&&t===n-1);$('#epubNew').classList.toggle('on',lastK>=0&&f===lastK+1&&t===n-1)}
+$('#epubFrom').onchange=$('#epubTo').onchange=epubChipOn;
+$('#epubMenu').onclick=()=>{closeMenus();setSeg('tools');const b=$('#epubBox');b.open=true;setTimeout(()=>b.scrollIntoView({behavior:'smooth',block:'start'}),50)};
+$('#epubGo').onclick=async()=>{if(epubBusy||!novel||!epubU)return;const nv=novel,a=+$('#epubFrom').value,b=+$('#epubTo').value;
+  if(a>b){toast('시작이 끝보다 뒤에 있어요');return}
+  const btn=$('#epubGo'),st=$('#epubStat');epubBusy=true;btn.disabled=true;$('#epubShare').classList.add('hide');st.textContent='만드는 중…';
+  try{const r=await makeEpub(nv,epubU.units,a,b,epubU.unit);epubFile=r;saveBlob(r.blob,r.name);
+    nv.epub={t:Date.now(),key:r.last.key,lb:r.last.tag};await put('novels',nv);
+    st.textContent=`✓ ${r.name} (${fmtSize(r.blob.size)} · ${r.count}${epubU.unit})${r.miss?`\n번역이 빠진 문단 ${r.miss}개는 원문을 회색으로 넣었어요.`:''}\n폰의 [다운로드] 폴더에 저장했어요.`;
+    try{const f=new File([r.blob],r.name,{type:'application/epub+zip'});if(navigator.canShare?.({files:[f]})){epubFile.file=f;$('#epubShare').classList.remove('hide')}}catch{}}
+  catch(e){st.textContent='❌ 만들지 못했어요: '+(e.message||e)}
+  finally{epubBusy=false;btn.disabled=false;if(novel?.id===nv.id&&tab==='lib'&&libView==='detail')renderLib()}};
+$('#epubShare').onclick=async()=>{if(!epubFile?.file)return;try{await navigator.share({files:[epubFile.file],title:epubFile.name})}catch(e){if(e.name!=='AbortError')toast('보내지 못했어요: '+e.message,4000)}};
+
 /* ---------- 백업 ---------- */
 $('#expBtn').onclick=async()=>{const{apiKey,gptKey,workerToken,...set}=S;
   const data={app:'novel-tr',ver:1,at:new Date().toISOString(),settings:set,novels:await getAll('novels'),chapters:await getAll('chapters')};
@@ -2005,7 +2191,7 @@ $('#instBtn').onclick=async()=>{if(instEvt){instEvt.prompt();const r=await instE
 /* ---------- 버전·업데이트 확인 ----------
    APP_VER는 코드를 고쳐 올릴 때마다 바뀜(수정 날짜·시각, 한국 시간). 서버의 index.html을 캐시 없이 받아 APP_VER가 다르면 새로고침 안내.
    번역 중에는 자동으로 새로고침하지 않고, 사용자가 [새로고침]을 눌러도 번역이 끝난 뒤에만 함. */
-const APP_VER='2026-12-17 13:12';
+const APP_VER='2026-12-17 14:58';
 $('#verInfo').textContent=APP_VER;
 let swReg=null,newVer=null,lastChk=0;
 const working=()=>!!(busy||bulk||ahead||hanRun||toneRun||fillAbort||preBusy);
