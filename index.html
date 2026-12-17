@@ -385,6 +385,10 @@ input[type=checkbox]{width:18px;height:18px;flex:none;margin:0;padding:0;accent-
         <div class="muted" style="margin-top:4px">인물 성별·관계, 용어 관례 등. 번역할 때마다 함께 보내요.</div>
         <textarea id="novelMemo" style="min-height:110px;margin-top:10px" placeholder="예)&#10;- 하란자: 여자, 주인공. 남편 육애에게는 존댓말, 시녀에게는 반말&#10;- 육애: 남자, 하란자의 남편. 아내에게 반말&#10;- 무협 용어는 한국 무협 관례대로 (江湖 → 강호)"></textarea>
         <div class="row" style="margin-top:8px"><button id="memoSave" class="pri" style="flex:0">메모 저장</button><span class="muted" id="memoMsg"></span></div></div>
+      <div class="card"><b>번역 점검표</b>
+        <div class="muted" style="margin-top:4px">금지어·표기·문체처럼 매번 꼭 지킬 규칙. 요청마다 원문 바로 앞에 붙여 보내 가장 잘 지켜져요. 짧고 분명할수록 좋아요.</div>
+        <textarea id="novelCheck" style="min-height:110px;margin-top:10px" placeholder="예)&#10;- 현대어 금지: 화장대 → 경대, 침대 → 침상, 노크 ✗&#10;- 공주를 높여 부를 때는 '공주님'&#10;- 말줄임표는 '……'만"></textarea>
+        <div class="row" style="margin-top:8px"><button id="checkSave" class="pri" style="flex:0">점검표 저장</button><span class="muted" id="checkMsg"></span></div></div>
     </div>
   </div>
 </section>
@@ -431,8 +435,9 @@ input[type=checkbox]{width:18px;height:18px;flex:none;margin:0;padding:0;accent-
     <summary><span class="ic"><svg class="ico"><use href="#i-plus"/></svg></span><span style="flex:1"><b>용어 직접 추가</b><span class="muted" style="display:block">읽다가 글자를 길게 눌러 [용어 등록]으로도 넣을 수 있어요</span></span></summary>
     <div class="row" style="margin-top:12px"><input id="gSrc" placeholder="원문"><input id="gKo" placeholder="번역어"></div><div class="row" style="margin-top:8px"><select id="gCat"></select><button id="gAdd" class="pri" style="flex:0 0 90px">추가</button></div>
     <div class="muted" style="font-size:13px;margin-top:10px">용어 메모에 성별·관계를 적어 두면 그녀/그, 존댓말이 덜 헷갈려요 (예: 인물·여·주인공). 작품 전체 메모와 대사 말투는 서재 → 작품 → [말투·메모]에 있어요.</div></details>
-  <div class="chips" id="gloFilter" style="margin:10px 0 2px"><button data-f="all">전체</button><button data-f="auto">자동 등록 · 확인 전</button></div>
+  <div class="chips" id="gloFilter" style="margin:10px 0 2px"><button data-f="all">전체</button><button data-f="auto">자동 등록 · 확인 전</button><button data-f="junk">정리 후보</button></div>
   <div class="row hide" id="gloAutoAll" style="margin:8px 2px 0"><span class="muted" style="flex:1">AI가 번역하며 스스로 등록한 용어예요. 맞으면 ✓, 틀리면 눌러서 고쳐 주세요.</span><button id="gloOkAll" style="flex:0;font-size:13px;padding:8px 12px">모두 확인</button></div>
+  <div class="row hide" id="gloJunkAll" style="margin:8px 2px 0"><span class="muted" style="flex:1">장 제목·시구·관용 표현·옷이나 장신구를 꾸며 말하는 긴 구절처럼 용어로 두기 어려운 것이에요. 원문에 있을 때만 번역에 쓰여 그대로 둬도 괜찮지만, 목록이 깔끔해져요.</span><button id="gloJunkDel" style="flex:0;font-size:13px;padding:8px 12px;color:var(--warn)">모두 지우기</button></div>
   <div id="gloList"></div>
 </section>
 
@@ -454,9 +459,10 @@ input[type=checkbox]{width:18px;height:18px;flex:none;margin:0;padding:0;accent-
       <div class="muted">aistudio.google.com → Get API key 에서 발급 (AIza…로 시작)</div>
       <label>Gemini API 키</label><input id="apiKey" type="password" autocomplete="off" placeholder="AIza...">
       <label>Gemini 모델 순서 (쉼표로 구분, 앞에서부터 시도)</label><input id="gemModels" autocomplete="off" placeholder="gemini-4-hydrogen, gemini-3.8-flash, gemini-3.6-flash">
-      <label style="display:flex;gap:10px;align-items:center"><input type="checkbox" id="lowThink"> 생각(추론) 최소화 — 빠르고 저렴 (3.8 Flash는 항상 low)</label>
       <label>Gemini API 주소</label><input id="apiBase" placeholder="https://generativelanguage.googleapis.com">
     </div>
+    <label style="display:flex;gap:10px;align-items:center;margin-top:12px"><input type="checkbox" id="lowThink"> 생각(추론) 최소화 — 빠르고 저렴</label>
+    <div class="muted">끄면 GPT·Gemini가 조금 생각한 뒤 번역해서 말투·점검표 규칙을 더 잘 지키지만, 첫 문단이 늦게 뜨고 비용이 늘어요. (Gemini 3.8 Flash는 늘 조금 생각함)</div>
     <div class="row" style="margin-top:14px"><button id="testBtn">연결 테스트</button><button id="modelsBtn">Gemini 모델 목록</button></div>
     <div class="apisec"><b>GPT 테스트 결과</b><div id="gptOut" class="muted" style="white-space:pre-wrap;word-break:break-all">아직 테스트하지 않았어요</div></div>
     <div class="apisec"><b>Gemini 테스트 결과</b><div id="gOut" class="muted" style="white-space:pre-wrap;word-break:break-all">아직 테스트하지 않았어요</div></div>
@@ -729,6 +735,8 @@ async function renderLib(){
   setSeg(detSeg);
   const mk=novel.id+':'+(novel.memo||'').length;
   if(document.activeElement!==$('#novelMemo')&&$('#novelMemo').dataset.nv!==mk){$('#novelMemo').value=novel.memo||'';$('#novelMemo').dataset.nv=mk;$('#memoMsg').textContent=''}
+  const ck=novel.id+':'+(novel.check||'').length;
+  if(document.activeElement!==$('#novelCheck')&&$('#novelCheck').dataset.nv!==ck){$('#novelCheck').value=novel.check||'';$('#novelCheck').dataset.nv=ck;$('#checkMsg').textContent=''}
 }
 function setSeg(s){detSeg=s;$$('#detSeg button').forEach(b=>b.classList.toggle('on',b.dataset.s===s));
   $('#paneBm').classList.toggle('hide',s!=='bm');if(s==='bm')bmRender();
@@ -957,7 +965,7 @@ function toneSys(nv,extra){const ppl=(nv.glossary||[]).filter(g=>/인물|호칭/
 - 중국식 애칭을 소리대로 옮긴 호칭(소자야, 아자, 자자 등)은 고친다: 이름이 두 글자면 이름+아/야, 한 글자면 관계 호칭(얘, 동생, 우리 딸, 부인, 당신).
 - 한글·숫자·문장부호만 쓴다.
 출력: 고친 문단만 "[번호] 고친 문단 전체" 형식으로 한 줄에 하나씩. 설명 금지. 고칠 문단이 하나도 없으면 "없음" 한 단어만 쓴다.
-${toneSec(nv.tone)||'\n대사 말투 규칙: (따로 없음) 인물의 관계와 앞 문맥에 맞게, 같은 인물 사이의 말투를 일관되게.'}${extra?'\n\n이번 작업 추가 지시(우선):\n'+extra:''}${nv.memo?.trim()?'\n\n작품 메모:\n'+nv.memo.trim():''}${ppl.length?'\n\n인물:\n'+ppl.join('\n'):''}`}
+${toneSec(nv.tone)||'\n대사 말투 규칙: (따로 없음) 인물의 관계와 앞 문맥에 맞게, 같은 인물 사이의 말투를 일관되게.'}${nv.check?.trim()?'\n\n번역 점검표(대사에 해당하는 것만):\n'+nv.check.trim():''}${extra?'\n\n이번 작업 추가 지시(우선):\n'+extra:''}${nv.memo?.trim()?'\n\n작품 메모:\n'+nv.memo.trim():''}${ppl.length?'\n\n인물:\n'+ppl.join('\n'):''}`}
 /* 새 문단에서 따옴표 안만 가져와 원래 문단에 끼움. 따옴표 수가 다르거나 이상하면 null */
 function spliceQuotes(old,got){const oq=old.match(QT)||[],nq=fixQuotes(got).match(QT)||[];if(!oq.length||oq.length!==nq.length)return null;
   let k=0,changed=false;const out=old.replace(QT,q=>{const n=nq[k++];if(n===q)return q;const r=n.length/q.length;if(r<0.5||r>1.8||leftover(n))return q;changed=true;return n});
@@ -1357,7 +1365,10 @@ function sysPrompt(lang,terms,memo='',tone=''){
 - 인명·지명은 한국 한자음으로 쓴다. 예: 陆无忧 → 육무우
 - 호칭: 师兄 → 사형, 公子 → 공자, 小姐 → 아가씨, 殿下 → 전하, 娘娘 → 마마, 本宫 → 본궁
 - 时辰, 里, 丈은 시진, 리, 장으로 쓴다.
-- 애칭(小X·阿X·XX·X儿)은 '소X', '아X', 'XX'처럼 소리대로 옮기지 않는다. 이름이 두 글자면 이름+아/야(千雪 → 천설아), 한 글자면 이름 대신 관계 호칭(얘, 동생, 우리 딸, 부인, 당신)으로 옮긴다. 小姐 → 아가씨, 夫人 → 부인.`:'';
+- 애칭(小X·阿X·XX·X儿)은 '소X', '아X', 'XX'처럼 소리대로 옮기지 않는다. 이름이 두 글자면 이름+아/야(千雪 → 천설아), 한 글자면 이름 대신 관계 호칭(얘, 동생, 우리 딸, 부인, 당신)으로 옮긴다. 小姐 → 아가씨, 夫人 → 부인.
+- 你·您을 기계적으로 '당신·너'로 옮기지 않는다. 화자와 청자의 관계·문맥에 맞게 생략하거나 알맞은 호칭으로 바꾼다.
+- 회상·과거 장면의 现在·如今은 서술 시점에 맞게 옮긴다(그때, 당시 등).
+- 最后四个字처럼 중국어 글자 수를 가리키는 말은 한국어에 맞게 바꾼다(예: 마지막 말).`:'';
   return `너는 ${lang} 웹소설을 한국어로 옮기는 전문 번역가다.
 입력 형식: 한 줄에 하나씩 "[번호] 원문 문단".
 출력 형식: 같은 번호를 붙여 한 줄에 하나씩 "[번호] 번역문". 번호는 입력과 똑같이, 빠짐없이, 순서대로.
@@ -1367,6 +1378,10 @@ function sysPrompt(lang,terms,memo='',tone=''){
 - 자연스러운 한국어 웹소설 문체로 번역한다. 어순은 한국어답게 바꾸고, 번역투(~하는 것이었다, 그녀는/그는의 남발)를 피하며, 의성어·의태어를 적절히 살린다.
 - 서술은 '~했다'체로 쓴다.
 - 대사는 인물의 성격과 관계에 맞는 말투로 옮기고, 같은 인물 사이의 존댓말·반말을 앞 문맥과 일관되게 유지한다.
+- 존댓말을 쓰는 상대에게는 높임 '-시-'를 빠뜨리지 않는다(자요 → 주무세요, 봤습니까 → 보셨습니까). 반존대로 정해진 사이가 아니면 한 대사 안에서 높임 등급(~해요·~합니다·~해)을 섞지 않는다.
+- 말끊김·말더듬·말을 삼키는 대목은 평서문으로 메우지 말고 그대로 살린다.
+- 말줄임표는 '……'만 쓰고 뒤에 마침표를 붙이지 않는다. 줄표(——, —)는 쓰지 않고 쉼표·말줄임표나 문장 나누기로 옮긴다.
+- 같은 사물·표기(예: 엿/사탕, 삼 층/3층)는 앞 장면에서 쓴 말로 통일한다.
 - 한자어·사자성어를 한국 한자음으로만 옮기지 않는다(예: 黄白之物 → '황백지물' ✗, '금은보화' ✓). 한국에서 흔히 쓰는 말이 아니면 뜻을 풀어 쓴다.
 - 시구·대구·관용 표현도 뜻이 통하는 한국어로 옮긴다.
 - 번역문은 한글, 숫자, 문장부호로만 쓴다. 원문이 영문인 표기만 예외다.
@@ -1375,9 +1390,11 @@ function sysPrompt(lang,terms,memo='',tone=''){
 - 성별·주어를 원문대로 정확히 옮긴다(她=그녀, 他=그). 주어가 생략된 문장은 앞 문맥으로 판단한다.
 - 아래 용어집의 번역어를 반드시 그대로 사용한다.
 - 설명·주석·원문을 덧붙이지 않는다.
-- 모든 번호를 다 쓴 뒤 새 줄에 정확히 ${MARK} 를 쓰고, 용어집에 없는 새 고유명사(인물·지명·조직·무공/스킬·아이템·칭호)를 JSON 배열로 출력한다. 형식: [{"src":"원문 표기","ko":"번역어(한글로만)","note":"분류(인물이면 성별·신분·관계도, 예: 인물·여·주인공의 언니)"}]. 없으면 [].
-${memo.trim()?'\n작품 번역 메모(반드시 따를 것):\n'+memo.trim():''}${toneSec(tone)}
-${terms.length?'\n용어집(원문 → 번역어 · 메모):\n'+terms.map(t=>`${t.src} → ${t.ko}${t.note?` · ${t.note}`:''}`).join('\n'):''}`}
+- 모든 번호를 다 쓴 뒤 새 줄에 정확히 ${MARK} 를 쓰고, 용어집에 없는 새 고유명사(인물·지명·조직·관직·칭호·무공/스킬, 이름이 붙어 여러 번 나올 물건)를 JSON 배열로 출력한다. 형식: [{"src":"원문 표기","ko":"번역어(한글로만)","note":"분류(인물이면 성별·신분·관계도, 예: 인물·여·주인공의 언니)"}]. 없으면 [].
+  넣지 않는 것: 장 제목(第N章), 시구·사자성어·관용 표현, 옷·장신구·음식·그릇을 꾸며 말하는 구절(예: 金累丝牡丹形的珠钗), 한 번 나오고 말 일반 명사.
+${memo.trim()?'\n작품 번역 메모(반드시 따를 것):\n'+memo.trim():''}
+${terms.length?'\n용어집(원문 → 번역어 · 메모):\n'+[...terms.filter(t=>!t.auto),...terms.filter(t=>t.auto)].map(t=>`${t.src} → ${t.ko}${t.note?` · ${t.note}`:''}`).join('\n'):''}${toneSec(tone)}`}
+const checkSec=c=>'(번역 점검표 — 아래 원문을 번역할 때 반드시 지킬 것)\n'+String(c||'').trim();
 const BANJON='반존대 = 한 사람이 같은 상대에게 존댓말(~요, ~죠, ~세요)과 반말(~야, ~어, ~지)을 섞어 쓰는 말투. 한 대사 안에서도 섞을 수 있다. 예: “그건 아니죠. 내가 언제 그랬어?” “걱정 마요. 금방 다녀올게.”';
 function toneSec(tone){tone=(tone||'').trim();if(!tone)return'';
   return'\n\n대사 말투 규칙(위의 일반 규칙보다 우선, 화가 바뀌어도 항상 유지):\n'+tone+(/반존대/.test(tone)?'\n('+BANJON+')':'')}
@@ -1435,9 +1452,9 @@ async function post(url,headers,body,signal,extra={}){const g=guard(signal);g.ar
   catch(e){g.clear();if(g.timedOut)throw new SkipErr(`${HEAD_MS/1000}초 안에 응답이 시작되지 않음`);if(e.name==='AbortError')throw e;throw new SkipErr('연결 끊김')}
   if(!r.ok){g.clear();throw await gemFail(r)}
   return{r,g}}
-/* GPT 한 번: reasoning_effort는 none (모델이 지원 안 하면 low), 출력 한도 max_completion_tokens 16000 */
+/* GPT 한 번: reasoning_effort는 '생각 최소화'면 none(모델이 지원 안 하면 low), 끄면 low. 다시 번역할 땐 한 단계 더 (최대 medium). 출력 한도 16000 */
 async function gptOnce(model,sys,user,{signal,onDelta,boost=0}={}){
-  let effort=boost?(boost>1?'medium':'low'):(S.gptNoNone?.[model]?'low':'none');
+  let effort=['none','low','medium'][Math.min(2,(S.lowThink?0:1)+(boost?(boost>1?2:1):0))];if(effort==='none'&&S.gptNoNone?.[model])effort='low';
   for(;;){
     const body={model,messages:[...(sys?[{role:'system',content:sys}]:[]),{role:'user',content:user}],stream:true,reasoning_effort:effort,max_completion_tokens:16000};
     try{const{r,g}=await post(GPT_URL,{Authorization:'Bearer '+S.gptKey.trim()},body,signal);
@@ -1463,7 +1480,7 @@ const errWhy=e=>e.skip?e.message:e instanceof GemErr?`${e.status} ${e.status===5
 async function callDS(messages,onDelta,signal,onWait=()=>{},opt={}){
   const all=targets();if(!all.length)throw new Error('설정 탭에서 OpenAI 또는 Google API 키를 먼저 넣어 주세요');
   const sys=messages.filter(m=>m.role==='system').map(m=>m.content).join('\n\n');
-  const user=messages.filter(m=>m.role!=='system').map(m=>m.content).join('\n\n---\n번역할 원문:\n');
+  const us=messages.filter(m=>m.role!=='system').map(m=>m.content),user=us.length>1?us.slice(0,-1).join('\n\n')+'\n\n---\n번역할 원문:\n'+us[us.length-1]:us.join('');
   const run=opt.run;let order=all;
   if(run?.pin){const i=all.findIndex(t=>tKey(t)===run.pin);if(i>0)order=[...all.slice(i),...all.slice(0,i)]}
   const fails=[];
@@ -1512,8 +1529,17 @@ async function loadModels(){
 
 /* ---------- 번역 핵심 ---------- */
 function detectLang(t){if(/[぀-ヿ]/.test(t))return'일본어';if(/[一-鿿]/.test(t))return'중국어';if(/[a-zA-Z]/.test(t))return'영어';return'외국어'}
+/* 용어로 두기 어려운 것: 장 제목, 문장·시구, 관용 표현, 옷·장신구·음식 등을 꾸며 말하는 긴 구절. 이유를 돌려줌 (없으면 '') */
+const JUNK_CAT=/의복|옷|장신구|음식|요리|과자|떡|아이템|물건|그릇|소품|장식|기물/;
+function termJunk(g){const s=String(g?.src||'').trim(),n=String(g?.note||'');
+  if(/^第\s*[\d〇零一二两三四五六七八九十百千]+\s*[章节節回卷集部篇]/.test(s))return'장 제목';
+  if(/[，。！？、；：,.!?;:「」“”"]/.test(s))return'문장·시구';
+  if(/시구|성어|관용|속담|격언|문구|장 제목/.test(n))return'시구·관용 표현';
+  if(s.length>=5&&s.includes('的'))return'꾸밈 구절';
+  if(s.length>=6&&JUNK_CAT.test(n))return'꾸밈 구절';
+  return''}
 function addTerms(nv,tail){if(!tail)return 0;const m=tail.match(/\[[\s\S]*\]/);if(!m)return 0;let arr;try{arr=JSON.parse(m[0])}catch{return 0}
-  let n=0;for(const t of arr){if(!t?.src||!t?.ko)continue;const src=String(t.src).trim();if(nv.glossary.some(g=>g.src===src))continue;const ko=cleanTermKo(t.ko);if(!ko)continue;nv.glossary.push({src,ko,note:t.note||'',auto:true});n++}return n}
+  let n=0;for(const t of arr){if(!t?.src||!t?.ko)continue;const src=String(t.src).trim();if(nv.glossary.some(g=>g.src===src))continue;if(termJunk({src,note:t.note}))continue;const ko=cleanTermKo(t.ko);if(!ko)continue;nv.glossary.push({src,ko,note:t.note||'',auto:true});n++}return n}
 /* 원문 → 한국어: 나눠서 순서대로, 용어집 적용, 새 용어 자동 등록 */
 /* ---------- 문단 번호 맞춤 번역 ----------
    원문을 문단으로 나눠 [1] [2] … 번호를 붙여 보내고, 같은 번호로 받아 원문과 1:1로 맞춘다.
@@ -1531,7 +1557,8 @@ const HAN_RE=/[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\u3040-\u30ff]/g,HAN1=/[\u
 function hanLeft(t){return[...new Set((t||'').match(HAN_RE)||[])]}
 function leftover(t){return HAN1.test(t||'')}
 /* 따옴표를 “ ”로 통일: 「」『』＂와 곧은 따옴표(")를 여는/닫는 쌍으로 */
-function fixQuotes(t){let k=0;return(t||'').replace(/[「『]/g,'“').replace(/[」』]/g,'”').replace(/[＂"]/g,()=>k++%2?'”':'“')}
+function fixQuotes(t){let k=0;return(t||'').replace(/[「『]/g,'“').replace(/[」』]/g,'”').replace(/[＂"]/g,()=>k++%2?'”':'“')
+  .replace(/\.{3,}|。{3,}|…+/g,'……').replace(/……[.。]+/g,'……')}   // 말줄임표는 '……'로, 뒤 마침표는 뺌
 /* 용어 번역어 정리: 괄호 속 한자 병기는 지움. 그래도 한자·가나가 남으면 null (등록 안 함) */
 function cleanTermKo(ko){const t=String(ko||'').replace(/\s*[(（][^)）]*[\u3400-\u9fff\uf900-\ufaff\u3040-\u30ff][^)）]*[)）]/g,'').trim();return t&&!leftover(t)?t:null}
 /* 번역 전에 원문에서 작가 공지(求月票 등)·사이트 광고 줄을 뺌 */
@@ -1550,14 +1577,19 @@ function cleanSrc(src){const ls=src.replace(/\r/g,'').split('\n'),out=[];
       if(i>ls.length*0.6)break;continue}                               // 없으면: 끝부분의 작가의 말은 그 뒤까지 통째로 뺌
     if(l&&l.length<100&&AD_RE.test(l))continue;if(isNavLine(l))continue;out.push(ls[i])}
   return out.join('\n').replace(/\n{3,}/g,'\n\n').trim()}
-/* 이전 화의 마지막 번역 문단 (다음 화 첫 요청의 문맥용) */
+/* 이전 화의 마지막 문단들: 원문과 번역 짝 {o,t} (다음 화 첫 요청의 문맥용, 예전 방식 화는 번역만) */
 async function prevTailOf(nvId,no,prevUrl){const cs=await chaptersOf(nvId);
-  const p=(prevUrl&&cs.find(c=>c.srcUrl===prevUrl))||(no!=null&&cs.find(c=>c.no===no-1));
-  return p?(p.paras||(p.ko||'').split(/\n+/)).filter(t=>t&&t.trim()).slice(-6):[]}
+  const p=(prevUrl&&cs.find(c=>c.srcUrl===prevUrl))||(no!=null&&cs.find(c=>c.no===no-1));if(!p)return[];
+  const src=p.paras?p.src.split('\n'):[],its=p.paras?p.paras.map((t,i)=>({o:src[i]||'',t})):(p.ko||'').split(/\n+/).map(t=>({o:'',t}));
+  return its.filter(x=>x.t&&x.t.trim()&&!isTrivial(x.t)).slice(-5)}
 /* 다시 번역할 때 붙이는 주의 문구: 지난번에 남았던 글자를 콕 집어 알려 줌 */
 function hanHint(chars){return chars.length?`(주의: 지난번 번역에서 다음 글자가 한국어로 옮겨지지 않고 그대로 남았다 → ${chars.slice(0,20).join(', ')}\n이 글자들의 뜻을 문맥에 맞게 한국어로 풀어 써라. 번역문에 한자를 한 글자도 남기지 마라.)`:''}
-/* 앞 문단 번역을 최대 6문단·800자까지 문맥으로 붙임 (말투·존댓말 일관성) */
-function prevCtx(ko,first){const out=[];let len=0;for(let j=first-1;j>=0&&out.length<6;j--){if(!ko[j])continue;if(len+ko[j].length>800&&out.length)break;out.unshift(ko[j]);len+=ko[j].length}return out.join('\n')}
+/* 앞 문단의 원문과 확정 번역을 최대 5문단·1400자까지 문맥으로 붙임 (말투·호칭·어휘를 이어 가도록). items[j]={o:원문,t:번역} */
+const CTX_HEAD='(바로 앞 장면의 원문과 확정 번역 — 말투·호칭·어휘를 그대로 이어 가기 위한 참고용, 다시 번역하지 말 것)\n';
+function prevCtx(items,first){const out=[];let len=0;
+  for(let j=first-1;j>=0&&out.length<5;j--){const it=items[j];if(!it?.t)continue;const s=(it.o&&it.o.trim()?it.o.trim()+'\n→ ':'')+it.t;
+    if(len+s.length>1400&&out.length)break;out.unshift(s);len+=s.length}
+  return out.join('\n')}
 /* 묶음 나누기: 첫 묶음은 600자 안팎으로 작게(첫 문단이 빨리 뜨도록), 나머지는 2000자 */
 function groupParas(paras,max=2000,first=600){const gs=[];let cur=[],len=0;
   paras.forEach((p,i)=>{if(cur.length&&len+p.length>(gs.length?max:first)){gs.push(cur);cur=[];len=0}cur.push(i);len+=p.length});if(cur.length)gs.push(cur);return gs}
@@ -1578,13 +1610,14 @@ async function translateText(nv,src,lang,onText,signal,onWait,{prevTail=[],lines
   let doneG=0;
   async function ask(idx,label,stage,retry=0){
     const first=Math.min(...idx),before=first-1;let ctx,srcCtx='';
-    if(before<0||fin.has(before)||isTrivial(paras[before]))ctx=prevCtx([...prevTail,...ko.map((t,i)=>fin.has(i)||isTrivial(paras[i])?t:'')],prevTail.length+first);   // 첫 요청엔 이전 화 끝부분이 문맥으로
+    if(before<0||fin.has(before)||isTrivial(paras[before]))ctx=prevCtx([...prevTail,...paras.map((o,i)=>({o,t:fin.has(i)&&!isTrivial(o)?ko[i]:''}))],prevTail.length+first);   // 첫 요청엔 이전 화 끝부분이 문맥으로
     else{const o=[];let len=0;for(let j=before;j>=0&&o.length<4;j--){if(len+paras[j].length>500&&o.length)break;o.unshift(paras[j]);len+=paras[j].length}srcCtx=o.join('\n')}   // 앞 묶음이 동시에 번역 중이면 앞 원문을 문맥으로
     const terms=nv.glossary.filter(g=>idx.some(i=>paras[i].includes(g.src)));   // 요청마다 새로 (앞 요청에서 등록된 용어 포함)
     const msgs=[{role:'system',content:sysPrompt(lang,terms,nv.memo||'',nv.tone||'')}];
-    if(ctx)msgs.push({role:'user',content:'(바로 앞 문단들의 번역 — 문맥·말투 참고용, 다시 번역하지 말 것)\n'+ctx});
+    if(ctx)msgs.push({role:'user',content:CTX_HEAD+ctx});
     if(srcCtx)msgs.push({role:'user',content:'(바로 앞 문단들의 원문 — 흐름 참고용, 번역하지 말 것)\n'+srcCtx});
     const hint=hanHint([...new Set(idx.flatMap(i=>bad[i]||[]))]);if(hint)msgs.push({role:'user',content:hint});
+    if(nv.check?.trim())msgs.push({role:'user',content:checkSec(nv.check)});   // 점검표는 원문 바로 앞 (가장 잘 지켜지는 자리)
     msgs.push({role:'user',content:idx.map(i=>`[${i+1}] ${paras[i]}`).join('\n')});
     const raw=await callDS(msgs,t=>{const got=parseNumbered(t.split(MARK)[0]);for(const i of idx)if(got[i+1]&&!fin.has(i))ko[i]=got[i+1];onText(show(),doneG,gs.length)},sig,m=>onWait?.(m+label),{boost:retry,run,numbered:true});
     const[body,tail]=raw.split(MARK);added+=addTerms(nv,tail);
@@ -1618,12 +1651,13 @@ async function retranslatePara(ch,i,signal){
   const nv=await get('novels',ch.novelId),paras=ch.src.split('\n'),ko=[...ch.paras];
   const lang=detectLang(ch.src),terms=nv.glossary.filter(g=>paras[i].includes(g.src));
   const tail=i<6?await prevTailOf(ch.novelId,ch.no,ch.prevUrl):[];
-  const ctx=prevCtx([...tail,...ko],tail.length+i);let bad=hanLeft(ko[i]),best=null;const run=newRun();
+  const ctx=prevCtx([...tail,...ko.map((t,j)=>({o:paras[j]||'',t:isTrivial(paras[j]||'')?'':t}))],tail.length+i);let bad=hanLeft(ko[i]),best=null;const run=newRun();
   try{
   for(let tr=0;tr<3;tr++){
     const msgs=[{role:'system',content:sysPrompt(lang,terms,nv.memo||'',nv.tone||'')}];
-    if(ctx)msgs.push({role:'user',content:'(바로 앞 문단들의 번역 — 문맥·말투 참고용, 다시 번역하지 말 것)\n'+ctx});
+    if(ctx)msgs.push({role:'user',content:CTX_HEAD+ctx});
     if(bad.length)msgs.push({role:'user',content:hanHint(bad)});
+    if(nv.check?.trim())msgs.push({role:'user',content:checkSec(nv.check)});
     msgs.push({role:'user',content:`[${i+1}] ${paras[i]}`});
     const raw=await callDS(msgs,null,signal,undefined,{boost:tr||bad.length?Math.max(tr,1):0,run,numbered:true});const[body,tl]=raw.split(MARK);
     const got=fixQuotes(parseNumbered(body)[i+1]||body.trim().replace(/\n+/g,' '));
@@ -1898,19 +1932,24 @@ async function renderGlo(){const{ns,nv}=await gloTarget();
   $('#gCat').innerHTML=GCATS.map(([c])=>`<option>${c}</option>`).join('');
   if(!nv){$('#gloList').innerHTML='';return}
   const q=$('#gloSearch').value.trim(),na=nv.glossary.filter(g=>g.auto).length;
-  if(!na)gloFilt='all';const fa=gloFilt==='auto';
-  $('#gloFilter').classList.toggle('hide',!na);$('#gloAutoAll').classList.toggle('hide',!fa);
-  $$('#gloFilter button').forEach(b=>{b.classList.toggle('on',b.dataset.f===gloFilt);b.innerHTML=(b.dataset.f==='auto'?'자동 등록 · 확인 전':'전체')+` <span class="muted">${b.dataset.f==='auto'?na:nv.glossary.length}</span>`;b.onclick=()=>{gloFilt=b.dataset.f;renderGlo()}});
-  const rows=nv.glossary.map((g,i)=>({g,i,c:gcatOf(g)})).filter(({g})=>(!fa||g.auto)&&(!q||g.src.includes(q)||g.ko.includes(q)||(g.note||'').includes(q))).reverse();
-  const row=({g,i})=>`<div class="gr" data-i="${i}"><div class="gx"><div class="g1"><b>${esc(g.src)}</b><span class="ar">→</span><span>${esc(g.ko)}</span>${g.auto?'<span class="tag">자동</span>':''}</div>${g.note?`<div class="g2">${esc(g.note)}</div>`:''}</div>${g.auto?'<button class="ok" aria-label="맞아요 (확인)">✓</button>':''}</div>`;
+  const nj=nv.glossary.filter(termJunk).length;
+  if((gloFilt==='auto'&&!na)||(gloFilt==='junk'&&!nj))gloFilt='all';const fa=gloFilt==='auto',fj=gloFilt==='junk';
+  $('#gloFilter').classList.toggle('hide',!na&&!nj);$('#gloAutoAll').classList.toggle('hide',!fa);$('#gloJunkAll').classList.toggle('hide',!fj);
+  $$('#gloFilter button').forEach(b=>{const f=b.dataset.f,c=f==='auto'?na:f==='junk'?nj:nv.glossary.length;b.classList.toggle('on',f===gloFilt);b.classList.toggle('hide',f!=='all'&&!c);
+    b.innerHTML=({all:'전체',auto:'자동 등록 · 확인 전',junk:'정리 후보'})[f]+` <span class="muted">${c}</span>`;b.onclick=()=>{gloFilt=f;renderGlo()}});
+  const rows=nv.glossary.map((g,i)=>({g,i,c:gcatOf(g)})).filter(({g})=>(!fa||g.auto)&&(!fj||termJunk(g))&&(!q||g.src.includes(q)||g.ko.includes(q)||(g.note||'').includes(q))).reverse();
+  const row=({g,i})=>`<div class="gr" data-i="${i}"><div class="gx"><div class="g1"><b>${esc(g.src)}</b><span class="ar">→</span><span>${esc(g.ko)}</span>${g.auto?'<span class="tag">자동</span>':''}${fj?`<span class="tag">${esc(termJunk(g))}</span>`:''}</div>${g.note?`<div class="g2">${esc(g.note)}</div>`:''}</div>${g.auto?'<button class="ok" aria-label="맞아요 (확인)">✓</button>':''}</div>`;
   $('#gloList').innerHTML=rows.length?GCATS.map(([c])=>{const r=rows.filter(x=>x.c===c);if(!r.length)return'';
-    return`<details class="card gcat fold" data-c="${c}"${q||fa||gloOpen.has(c)||nv.glossary.length<=30?' open':''}><summary>${c} <span class="muted">${r.length}</span></summary>${r.map(row).join('')}</details>`}).join('')
-    :`<p class="muted">${q?'찾는 용어가 없어요.':fa?'확인할 자동 등록 용어가 없어요.':'용어가 없습니다. 이 작품을 번역하면 자동으로 등록돼요.'}</p>`;
-  $$('#gloList details.gcat').forEach(d=>d.ontoggle=()=>{if(q||fa)return;d.open?gloOpen.add(d.dataset.c):gloOpen.delete(d.dataset.c)});
+    return`<details class="card gcat fold" data-c="${c}"${q||fa||fj||gloOpen.has(c)||nv.glossary.length<=30?' open':''}><summary>${c} <span class="muted">${r.length}</span></summary>${r.map(row).join('')}</details>`}).join('')
+    :`<p class="muted">${q?'찾는 용어가 없어요.':fa?'확인할 자동 등록 용어가 없어요.':fj?'정리할 용어가 없어요.':'용어가 없습니다. 이 작품을 번역하면 자동으로 등록돼요.'}</p>`;
+  $$('#gloList details.gcat').forEach(d=>d.ontoggle=()=>{if(q||fa||fj)return;d.open?gloOpen.add(d.dataset.c):gloOpen.delete(d.dataset.c)});
   $$('#gloList .gr').forEach(row=>{const i=+row.dataset.i;
     row.onclick=e=>{if(!e.target.closest('.ok'))openGloSheet(nv,i)};
     const ok=row.querySelector('.ok');if(ok)ok.onclick=async()=>{nv.glossary[i].auto=false;await put('novels',nv);toast('확인했어요');renderGlo()}});
-  $('#gloOkAll').onclick=async()=>{if(!confirm(`자동 등록 용어 ${na}개를 모두 맞는 것으로 확인할까요?`))return;nv.glossary.forEach(g=>{delete g.auto});await put('novels',nv);gloFilt='all';toast(`${na}개 확인했어요`);renderGlo()}}
+  $('#gloOkAll').onclick=async()=>{if(!confirm(`자동 등록 용어 ${na}개를 모두 맞는 것으로 확인할까요?`))return;nv.glossary.forEach(g=>{delete g.auto});await put('novels',nv);gloFilt='all';toast(`${na}개 확인했어요`);renderGlo()};
+  $('#gloJunkDel').onclick=async()=>{const js=nv.glossary.filter(termJunk),mine=js.filter(g=>!g.auto).length;
+    if(!confirm(`정리 후보 ${js.length}개를 용어집에서 지울까요?${mine?`\n(직접 확인한 용어 ${mine}개 포함)`:''}`))return;
+    nv.glossary=nv.glossary.filter(g=>!termJunk(g));await put('novels',nv);gloFilt='all';toast(`${js.length}개 지웠어요`);renderGlo()}}
 /* 용어 고치기 시트 */
 let gsT=null;
 function openGloSheet(nv,i){const g=nv.glossary[i];if(!g)return;gsT={nv,src:g.src};
@@ -1924,6 +1963,7 @@ $('#gsSave').onclick=async()=>{if(!gsT)return;const{nv}=gsT,i=nv.glossary.findIn
 $('#gsDel').onclick=async()=>{if(!gsT)return;const{nv}=gsT,i=nv.glossary.findIndex(g=>g.src===gsT.src);if(i<0)return;
   if(!confirm(`"${nv.glossary[i].src} → ${nv.glossary[i].ko}" 용어를 지울까요?`))return;nv.glossary.splice(i,1);await put('novels',nv);closeSheet();toast('지웠어요');renderGlo()};
 $('#gloSearch').oninput=renderGlo;
+$('#checkSave').onclick=async()=>{const nv=novel;if(!nv)return;nv.check=$('#novelCheck').value.trim();await put('novels',nv);$('#novelCheck').dataset.nv=nv.id+':'+nv.check.length;$('#checkMsg').textContent='저장했어요 — 다음 번역부터 적용';toast('번역 점검표 저장')};
 $('#memoSave').onclick=async()=>{const nv=novel;if(!nv)return;nv.memo=$('#novelMemo').value;await put('novels',nv);$('#novelMemo').dataset.nv=nv.id+':'+nv.memo.length;$('#memoMsg').textContent='저장했어요 — 다음 번역부터 적용';toast('작품 메모 저장')};
 $('#gAdd').onclick=async()=>{const s=$('#gSrc').value.trim(),k=$('#gKo').value.trim();const{nv}=await gloTarget();if(!nv||!s||!k)return;
   const ex=nv.glossary.find(g=>g.src===s);if(ex){toast('이미 있는 용어입니다. 목록에서 수정하세요');return}
@@ -2191,7 +2231,7 @@ $('#instBtn').onclick=async()=>{if(instEvt){instEvt.prompt();const r=await instE
 /* ---------- 버전·업데이트 확인 ----------
    APP_VER는 코드를 고쳐 올릴 때마다 바뀜(수정 날짜·시각, 한국 시간). 서버의 index.html을 캐시 없이 받아 APP_VER가 다르면 새로고침 안내.
    번역 중에는 자동으로 새로고침하지 않고, 사용자가 [새로고침]을 눌러도 번역이 끝난 뒤에만 함. */
-const APP_VER='2026-12-17 14:58';
+const APP_VER='2026-12-17 16:27';
 $('#verInfo').textContent=APP_VER;
 let swReg=null,newVer=null,lastChk=0;
 const working=()=>!!(busy||bulk||ahead||hanRun||toneRun||fillAbort||preBusy);
